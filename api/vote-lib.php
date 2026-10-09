@@ -46,8 +46,9 @@ define('MAX_TEXT_LENGTH', 300);
 // ── Ciclo de consumo (Opción C: lectura consumidora) ─────────
 // Respaldos en api/data/ (carpeta protegida, NO accesible por web)
 define('VOTES_ARCHIVE_PREFIX', 'votes-archivo-');
-// Respaldos conservados (12 ciclos semanales ≈ 3 meses)
-define('VOTES_ARCHIVE_KEEP', 12);
+// Respaldos conservados (v0.1.7.1): solo los 5 consumos más recientes;
+// los más viejos se borran automáticamente en cada consumo (sin límite de tiempo)
+define('VOTES_ARCHIVE_KEEP', 5);
 // Registro interno de consumos (auditoría ligera)
 define('VOTES_LOG_FILE', DATA_DIR . '/votes-log.txt');
 

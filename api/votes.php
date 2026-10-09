@@ -101,7 +101,7 @@ if ($result === false) {
     http_response_code(500);
     echo json_encode([
         'error'   => 'storage_error',
-        'detalle' => 'No se pudo respaldar o reiniciar. NO se perdió ningún voto: el contador no fue tocado. Revisa permisos de api/data/ (755).',
+        'detalle' => 'No se pudo respaldar o reiniciar. NO se perdió ningún voto: el contador no fue tocado. Revisa que PHP pueda ESCRIBIR en api/data/: la carpeta necesita permiso de escritura para el grupo (chmod 775) y los archivos .json 664/666. Si restauraste copias de seguridad, vuelve a aplicar esos permisos (son los que suelen perderse al copiar).',
     ]);
     exit();
 }

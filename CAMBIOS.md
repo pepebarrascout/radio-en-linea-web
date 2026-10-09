@@ -453,3 +453,33 @@ Fecha: 2026-09-15
 
 - Suite push ampliada a **69 aserciones**: ventanas nuevas (noche cruza medianoche; hueco 21:00–21:59 solo con «Todos»), normalización CSV/acentos/duplicados, exclusividad `all`/`none` (tolerante y estricta), legados morning/afternoon/day/evening, `none` jamás recibe recordatorios, POST multi-franja y `GET ?endpoint=` (200 y 404).
 - Regresión completa en verde (~350 aserciones): fase 6 20/20, fase 7 37, fase 8 28/28, fase 9 29/29 grupos (incluye test-pkg-historial 39 y test-push 69), smoke 5, historial-lib 16, votos/portadas 29, consumo, integración v1 17 y v2 50/50. `php -l` y `node --check` limpios.
+
+---
+
+# v0.1.7.1 — Retención de respaldos, permisos por grupo y error accionable
+
+*Versión de parche (documentación + ajuste menor). La v0.1.8 queda reservada para el plan acordado: suscripción por programas + TTL dinámico.*
+
+## 🎯 Qué se corrige
+
+| Cambio | Detalle |
+|---|---|
+| **Retención de respaldos: 12 → 5** | `VOTES_ARCHIVE_KEEP` baja de 12 a 5: solo se conservan los **5 consumos más recientes** (`votes-archivo-YYYYMMDD-HHMMSS.json`); en cada consumo los más viejos se borran solos (sin límite de tiempo, purga por cantidad). Motivo: petición del administrador tras ver los respaldos acumularse |
+| **Error del consumo accionable** | El `storage_error` de `votes.php` decía «Revisa permisos de api/data/ (755)» — ambiguo: en producción el 755 era justo lo que FALLABA (sin escritura de grupo para PHP) y el problema real puede ser el directorio O los archivos. Nuevo mensaje: carpeta con permiso de escritura de GRUPO (`chmod 775`) y `.json` con `664/666`, con aviso explícito de reaplicarlos tras restaurar copias (es lo que suele perderse al copiar) |
+| **README: caso real de permisos por GRUPO** | Nueva subsección en «Archivos de datos y permisos»: servidor compartido con PHP-FPM (usuario de PHP ≠ dueño FTP) → mecanismo por grupo (PHP miembro del grupo del dueño; carpeta 775; archivos 664) como alternativa segura a 777; ACL sin root (`setfacl`) como opción; **«kit de restauración»** (2 líneas chmod) tras cualquier copia/restauración — documentado tras el incidente real: una restauración recreó `votes.json` con 644 y el consumo (y la votación) volvieron a fallar en silencio |
+| **README: respaldos documentados** | Nueva subsección «Respaldos del consumo»: cuándo se generan, retención de 5, por qué quedan con dueño del usuario PHP (normal; se pueden borrar por FTP porque el borrado depende de la carpeta), y el log `votes-log.txt` |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `api/vote-lib.php` | `VOTES_ARCHIVE_KEEP` 12 → **5** (comentario actualizado) |
+| `api/votes.php` | Mensaje `storage_error` reescrito (accionable, sin el «(755)» engañoso) |
+| `README.md` | Subsecciones nuevas: permisos por grupo + kit de restauración + respaldos del consumo; URL de descarga a v0.1.7.1 |
+| `CAMBIOS.md` | Esta entrada |
+
+## 🧪 Verificación (v0.1.7.1)
+
+- `php -l` limpio en `vote-lib.php` y `votes.php`
+- Suite de consumo (`test-consume.php`): usa `VOTES_ARCHIVE_KEEP` dinámicamente → valida la retención con el valor nuevo
+- Auditoría de privacidad: sin nombres de usuario ni rutas reales del servidor en el árbol ni en el historial de git (solo marcadores genéricos `USUARIO`/`TU_GRUPO`)

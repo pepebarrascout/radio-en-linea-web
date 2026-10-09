@@ -61,8 +61,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.7/radio-en-linea-web-v0.1.7.zip
-   unzip radio-en-linea-web-v0.1.7.zip && rm radio-en-linea-web-v0.1.7.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.7.1/radio-en-linea-web-v0.1.7.1.zip
+   unzip radio-en-linea-web-v0.1.7.1.zip && rm radio-en-linea-web-v0.1.7.1.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
@@ -229,6 +229,30 @@ Notas:
 - Si tienes dudas, `[]` también funciona como contenido inicial de todos (las APIs lo reinterpretan); lo importante es que el archivo EXISTA y PHP pueda escribirlo
 - Si el archivo ya existe pero PHP no puede ESCRIBIRLO, los votos/avisos fallan en silencio: `chmod 666` lo resuelve
 - Comprueba el dueño con `ls -l api/data/`: si tu usuario de FTP creó la carpeta, PHP (otro usuario) necesita permiso de escritura para el grupo u «otros» en la carpeta y 666 en los archivos
+
+### 🔐 Recomendación segura (grupo en vez de «otros») — caso real de producción
+
+Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP — `USUARIO_PHP` — es distinto de tu cuenta FTP) y tu carpeta la creó tu usuario de FTP, la vía limpia es **por GRUPO**, sin abrir «otros»:
+
+1. El administrador del servidor agrega el usuario de PHP al grupo de tu cuenta (una vez): `usermod -aG TU_GRUPO USUARIO_PHP` + reinicio de php-fpm — en el caso real ya estaba hecho: PHP escribía los `.json` del grupo sin problemas
+2. La **carpeta** de datos debe dejar crear archivos al grupo: `chmod 775 api/data/` (el 755 solo deja escribir al DUEÑO — con 755 el consumo de votos por token falla al crear el respaldo)
+3. Los **archivos** `.json` con `chmod 664` (rw para dueño y grupo) o `666`
+4. **El propio dueño puede poner ACLs sin root** si prefiere no tocar grupos: `setfacl -m u:USUARIO_PHP:rwx api/data/`
+
+> ⚠️ **Kit de restauración — apósito tras CUALQUIER copia/restauración**: al copiar o subir un `.json` de respaldo, el archivo nuevo sale con 644 (sin permiso de grupo) y todo vuelve a fallar en silencio. Dos líneas y listo:
+>
+> ```bash
+> chmod 775 api/data/
+> chmod 664 api/data/*.json
+> ```
+
+### 🗄️ Respaldos del consumo (`votes-archivo-*.json`)
+
+- Se genera **uno por cada consumo** (llamada al token sin `ver=1`): contiene las canciones y votos del ciclo que se cierra, con fecha y hora en el nombre
+- **Se conservan SOLO los últimos 5** (`VOTES_ARCHIVE_KEEP`): en cada consumo los más viejos se **borran automáticamente** — no crece indefinidamente ni caduca por tiempo
+- Que queden con dueño distinto al de tu FTP (p. ej. el usuario de PHP) es **normal**; puedes borrarlos tú por FTP/SFTP porque el borrado depende de la carpeta, no del archivo — y con el permiso de grupo del directorio el propio PHP también puede purgarlos (hace falta para la retención de 5)
+- Además queda una línea de auditoría en `api/data/votes-log.txt` (acumulativa, ilimitada pero minúscula; se puede vaciar a mano sin riesgo)
+
 - Tras crear `subscribers.json`, el oyente debe volver a pulsar «🔔 Activar avisos» en la web (desactivar y activar si ya estaba activado)
 
 ---
