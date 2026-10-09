@@ -12,6 +12,8 @@
  *     servidor en api/vote.php)
  *   - PWA: service worker + MediaSession (portada en pantalla
  *     de bloqueo)
+ *   - Eventos de analítica Umami: play/stop, votos, pestañas de
+ *     programación y avisos push (100% anónimo y defensivo)
  * ============================================================ */
 (function () {
   'use strict';
@@ -115,6 +117,24 @@
   }
 
   function $(id) { return document.getElementById(id); }
+
+  // ── Eventos de analítica (Umami) ──────────────────────────
+  // Registra interacciones del oyente en el panel de Umami →
+  // «Eventos»: play/stop del reproductor, votos, cambio de día en
+  // la programación y activación/desactivación de avisos.
+  // Umami no usa cookies ni identifica personas: cuenta eventos
+  // anónimos con propiedades simples (texto corto).
+  // 100% DEFENSIVO: si el tracker no cargó (bloqueador de
+  // anuncios, sin red, aún descargando), NO hace nada — medir
+  // jamás entorpece a la radio. Límites Umami v2: nombre ≤ 50
+  // caracteres y valores ≤ 500 (aquí se quedan lejos).
+  function trackEvent(name, props) {
+    try {
+      if (window.umami && typeof window.umami.track === 'function') {
+        window.umami.track(name, props || undefined);
+      }
+    } catch (e) { /* silencio: el análisis nunca rompe nada */ }
+  }
 
   function pairOf(artist, title) {
     return String(artist || '').trim().toLowerCase() + '||' + String(title || '').trim().toLowerCase();
@@ -852,11 +872,16 @@
     if (!audio) return;
     if (state.isPlaying) {
       stopByUser();
+      trackEvent('radio-stop');   // clic en DETENER: decisión del oyente
     } else {
       userStopped = false;
       resumeAttempts = 0;
       resumeDelay = 1000;
       startStream(false);
+      // Solo el botón de la web cuenta como play: las reanudaciones
+      // automáticas (v0.1.7) y el autoplay desde notificación no
+      // son un clic del oyente.
+      trackEvent('radio-play');
     }
     updatePlayButton();
   }
@@ -948,7 +973,13 @@
       tabs.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-day]');
         if (!btn) return;
-        state.activeDay = parseInt(btn.getAttribute('data-day'), 10);
+        var dayIndex = parseInt(btn.getAttribute('data-day'), 10);
+        // Umami: navegación por la programación. Solo cuenta si
+        // CAMBIA de día: re-tocar la pestaña activa es ruido.
+        if (dayIndex !== state.activeDay) {
+          trackEvent('programacion-dia', { dia: dayOrder[dayIndex] || String(dayIndex) });
+        }
+        state.activeDay = dayIndex;
         // Solo alternar clases: re-pintar el innerHTML resetearía el
         // desplazamiento horizontal del contenedor (y el salto sería
         // brusco). El día tocado queda centrado con desplazamiento suave.
@@ -971,6 +1002,14 @@
       var current = votes.myVoteByPair[pairOf(artist, title)] || null;
       var action = current === kind ? 'remove' : kind; // clic repetido = anular
       castVote(artist, title, action, btn.getAttribute('data-itemid') || '');
+      // Umami: interacción con los votos (la intención del oyente).
+      // origen separa el botón del reproductor de las filas del
+      // historial; cancion muestra qué temas mueven votos.
+      trackEvent('voto', {
+        valor: action,
+        origen: (btn.id && btn.id.indexOf('player-vote') === 0) ? 'reproductor' : 'historial',
+        cancion: String(artist + ' - ' + title).slice(0, 100),
+      });
     });
 
     // Audio (resiliencia v0.1.7: pausa externa ≠ pausa del oyente)
@@ -1349,6 +1388,7 @@
           if (subscription) {
             // Activado → baja en 1 toque (sin confirmaciones molestas)
             unsubscribePush();
+            trackEvent('avisos-desactivado');   // medir la baja
             return;
           }
           if (Notification.permission === 'denied') {
@@ -1409,6 +1449,9 @@
         var prefs = pushCheckedPrefs();
         if (!prefs.length) return;   // nada marcado (botón deshabilitado)
         subscribePush(prefs);
+        // Umami: adopción de los avisos y qué franjas se eligen
+        // (códigos cortos: noche/manana/tarde/all/none)
+        trackEvent('avisos-guardado', { franjas: prefs.join(',') });
       });
     }
     if (cancel && chooser) {

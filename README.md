@@ -318,6 +318,30 @@ Carpetas protegidas con `.htaccess` (Apache 2.2/2.4): `api/data/` (votos, votant
 
 ---
 
+## 📊 Estadisticas con Umami (eventos personalizados)
+
+Además de las visitas, la web registra **eventos anónimos** en tu panel de Umami (Tracker cargado en `index.php`, antes de `</body>`: `stats.blogsdeguatemala.com/script.js` + `data-website-id`). Umami no usa cookies ni identifica personas; los eventos solo cuentan interacciones con propiedades de texto corto.
+
+**Dónde verlos:** panel de Umami → tu sitio → pestaña/columna **Eventos**. Al hacer clic en un evento se despliegan sus propiedades (por ejemplo, las canciones que recibieron votos).
+
+| Evento | Cuándo se registra | Propiedades |
+|---|---|---|
+| `radio-play` | Clic en el botón play del reproductor | — |
+| `radio-stop` | Clic en el botón detener | — |
+| `voto` | Clic en 👍/👎 (reproductor o historial) | `valor` = like / dislike / remove (clic repetido anula) · `origen` = reproductor / historial · `cancion` = «Artista - Título» |
+| `programacion-dia` | Cambio de día en las pestañas de Programación | `dia` = Lunes … Domingo (re-tocar el día activo no cuenta) |
+| `avisos-guardado` | Botón Activar/Guardar del panel de avisos push | `franjas` = noche / manana / tarde / all / none (CSV) |
+| `avisos-desactivado` | Desactivación de los avisos con un toque | — |
+
+Detalles a tener en cuenta:
+
+- **Solo cuenta el clic humano**: las reanudaciones automáticas del audio (v0.1.7) y el autoplay desde una notificación push NO se registran como `radio-play`.
+- **Bloqueadores de contenido**: si el visitante bloquea el dominio del tracker, ese navegador no genera eventos (ni visitas). Es la limitación habitual de cualquier analítica del lado del cliente.
+- **A prueba de fallos**: todos los eventos pasan por un helper defensivo (`trackEvent` en `assets/js/app.js`) — si el tracker no cargó, el evento se descarta en silencio y la radio funciona exactamente igual.
+- Para agregar un evento nuevo basta una llamada `trackEvent('nombre', { clave: 'valor' })` en el punto de interacción correspondiente.
+
+---
+
 ## 🔧 Solucion de Problemas
 
 ### Falta el CSS o algún asset (404)

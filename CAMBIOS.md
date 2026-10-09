@@ -483,3 +483,33 @@ Fecha: 2026-09-15
 - `php -l` limpio en `vote-lib.php` y `votes.php`
 - Suite de consumo (`test-consume.php`): usa `VOTES_ARCHIVE_KEEP` dinámicamente → valida la retención con el valor nuevo
 - Auditoría de privacidad: sin nombres de usuario ni rutas reales del servidor en el árbol ni en el historial de git (solo marcadores genéricos `USUARIO`/`TU_GRUPO`)
+
+---
+
+# v0.1.7.2 — Eventos de analítica en Umami (play/stop, votos, programación, avisos)
+
+*Versión de parche (solo medición, sin cambios de comportamiento). La v0.1.8 sigue reservada para el plan acordado: suscripción por programas + TTL dinámico + Pack SEO con instrucciones externas (Google Business Profile, Tarjetas X/Twitter, etc.).*
+
+## 🎯 Qué se agrega
+
+| Cambio | Detalle |
+|---|---|
+| **Eventos personalizados en Umami** | La web ya contaba visitas; ahora también registra interacciones del oyente en el panel de Umami → «Eventos»: `radio-play`, `radio-stop`, `voto` (con `valor` like/dislike/remove, `origen` reproductor/historial y `cancion` «Artista - Título»), `programacion-dia` (con `dia`), `avisos-guardado` (con `franjas` CSV) y `avisos-desactivado` |
+| **Helper defensivo `trackEvent()`** | Toda la medición pasa por un helper en `app.js`: si el tracker no cargó (bloqueador de anuncios, sin red, página aún cargando), el evento se descarta en silencio — medir JAMÁS entorpece a la radio. Umami no usa cookies ni identifica personas |
+| **Solo clics humanos** | El play se cuenta SOLO al pulsar el botón del reproductor: las reanudaciones automáticas (pausa externa v0.1.7) y el autoplay desde notificación no cuentan. En programación, re-tocar la pestaña del día activo no cuenta como navegación |
+| **Caché del SW** | `qcr-static-v11` → `qcr-static-v12` (app.js está precacheado: sin bump los oyentes seguirían con la versión sin eventos) |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `assets/js/app.js` | Helper `trackEvent()` + 6 puntos de registro (togglePlay, pestañas de días, delegación de votos, toggle y botón Aceptar de avisos); encabezado del archivo actualizado |
+| `sw.js` | `CACHE_NAME` v11 → v12 |
+| `README.md` | Nueva sección «📊 Estadisticas con Umami (eventos personalizados)»: tabla de eventos, dónde verlos y limitaciones (bloqueadores) |
+| `CAMBIOS.md` | Esta entrada |
+
+## 🧪 Verificación (v0.1.7.2)
+
+- `node --check` limpio en `app.js` y `sw.js`; carga del módulo con DOM mínimo sin errores.
+- Revisión estática: `trackEvent` definida 1 vez y llamada en 6 puntos; nombres de eventos y claves de propiedades sin acentos ni caracteres especiales (compatibles con los límites de Umami v2: nombre ≤ 50, valores ≤ 500).
+- El tracker ya vive en `index.php` (v0.1.6) y coincide con producción — sin cambios en el HTML: los eventos aparecen en el panel al publicar esta versión.
