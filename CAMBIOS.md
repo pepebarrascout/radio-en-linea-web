@@ -505,7 +505,7 @@ Fecha: 2026-09-15
 |---|---|
 | `assets/js/app.js` | Helper `trackEvent()` + 6 puntos de registro (togglePlay, pestañas de días, delegación de votos, toggle y botón Aceptar de avisos); encabezado del archivo actualizado |
 | `sw.js` | `CACHE_NAME` v11 → v12 |
-| `README.md` | Nueva sección «📊 Estadisticas con Umami (eventos personalizados)»: tabla de eventos, dónde verlos y limitaciones (bloqueadores) |
+| `README.md` | Nueva sección «📊 Estadisticas con Umami (eventos personalizados)»: tabla de eventos, dónde verlos y limitaciones (bloqueadores); URL de descarga a v0.1.7.2 |
 | `CAMBIOS.md` | Esta entrada |
 
 ## 🧪 Verificación (v0.1.7.2)

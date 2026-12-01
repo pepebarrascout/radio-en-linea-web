@@ -61,8 +61,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.7.1/radio-en-linea-web-v0.1.7.1.zip
-   unzip radio-en-linea-web-v0.1.7.1.zip && rm radio-en-linea-web-v0.1.7.1.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.7.2/radio-en-linea-web-v0.1.7.2.zip
+   unzip radio-en-linea-web-v0.1.7.2.zip && rm radio-en-linea-web-v0.1.7.2.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
