@@ -13,7 +13,7 @@
  *    2. La guarda como api/covers/{clave}.jpg donde la clave
  *       es md5(artista|título) — estable para siempre.
  *    3. Borra (GC) las portadas de canciones que ya salieron
- *       del listado (top 10 del historial).
+ *       del listado (las 15 del historial).
  *
  *  La web consume las portadas vía history.php (campo "cover").
  * ============================================================
@@ -425,7 +425,7 @@ function backfillMissingCovers(array $history, int $maxAttempts = 2, bool $force
 
 /**
  * Recolector: borra las portadas de canciones que YA NO están
- * en el historial (salieron del top 10) y los .tmp huérfanos
+ * en el historial (salieron del listado) y los .tmp huérfanos
  * con más de 1 hora. Devuelve el número de archivos borrados.
  *
  * v0.1.4 — GC endurecido: también elimina

@@ -234,7 +234,7 @@ if ($registered) {
 }
 
 // ── Limpieza de portadas fuera del listado ───────────────────
-// Borra las portadas de canciones que ya salieron del top 10.
+// Borra las portadas de canciones que ya salieron del listado.
 $coversDeleted = gcCovers($history);
 
 // ── Retro-relleno de portadas viejas (v0.1.4) ───────────────────

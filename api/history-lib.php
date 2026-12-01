@@ -21,7 +21,8 @@ date_default_timezone_set('America/Guatemala');
 define('HISTORY_FILE', getenv('QCR_HISTORY_FILE') ?: __DIR__ . '/history.json');
 
 // Máximo de canciones conservadas en el historial
-define('MAX_HISTORY', 10);
+// (v0.1.8: 10 → 15, pestaña «Canciones» de la web)
+define('MAX_HISTORY', 15);
 
 // Margen (segundos) sobre la duración para decidir si una
 // repetición consecutiva es un NUEVO pase o la misma emisión.

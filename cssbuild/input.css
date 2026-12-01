@@ -278,3 +278,41 @@ audio::-webkit-media-controls-panel {
 .cover-thumb {
   background-image: linear-gradient(to bottom right, #000080, #0000b3);
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   Pestañas internas de la app + mini-reproductor (v0.1.8)
+   Espejo del bloque propio añadido al final de assets/css/app.css
+   (mismo contenido, para que sobreviva a una regeneración).
+   ═══════════════════════════════════════════════════════════════ */
+.app-tabs-wrap{padding-top:1rem}
+.app-tabs-row{display:flex;gap:.25rem;padding:.25rem;border-radius:1rem;background-color:rgba(0,0,128,.05);border:1px solid oklch(92.8% .006 264.531)}
+.dark .app-tabs-row{background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1)}
+.app-tab{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.625rem .5rem;border:0;border-radius:.75rem;background:transparent;color:oklch(44.6% .03 256.802);font-family:inherit;font-size:.875rem;font-weight:600;cursor:pointer;transition:all .2s}
+.app-tab i{font-size:.8125rem}
+.app-tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-tab:hover{background-color:rgba(0,0,128,.07);color:oklch(21% .034 264.665)}
+.dark .app-tab{color:oklch(70.7% .022 261.325)}
+.dark .app-tab:hover{background-color:rgba(255,255,255,.08);color:#ffffff}
+.app-tab-selected,.dark .app-tab-selected{background-color:#000080;color:#ffffff;box-shadow:0 4px 6px -1px rgba(0,0,128,.35)}
+.mini-player{position:fixed;left:.75rem;right:.75rem;bottom:calc(.75rem + env(safe-area-inset-bottom,0px));z-index:55;display:flex;align-items:center;gap:.75rem;padding:.5rem .625rem;border-radius:1.1rem;background-color:rgba(255,255,255,.97);border:1px solid oklch(92.8% .006 264.531);box-shadow:0 12px 32px rgba(0,0,0,.25);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.dark .mini-player{background-color:rgba(13,13,42,.97);border-color:rgba(255,255,255,.1)}
+.mini-cover{width:2.75rem;height:2.75rem;border-radius:.625rem;object-fit:cover;flex-shrink:0;background-image:linear-gradient(to bottom right,#000080,#0000b3);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.mini-meta{flex:1 1 0;min-width:0;line-height:1.3}
+.mini-title{margin:0;font-size:.875rem;font-weight:600;color:oklch(21% .034 264.665);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dark .mini-title{color:#ffffff}
+.mini-artist{margin:0;font-size:.75rem;color:oklch(55.1% .027 264.364);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dark .mini-artist{color:oklch(70.7% .022 261.325)}
+.mini-play{width:2.75rem;height:2.75rem;border-radius:9999px;border:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#ffffff;font-size:1rem;cursor:pointer;background-image:linear-gradient(to bottom right,#000080,#0000b3);box-shadow:0 4px 10px rgba(0,0,128,.4);transition:transform .2s ease,background-image .2s ease}
+.mini-play:hover{transform:scale(1.07)}
+.mini-play.playing{background-image:linear-gradient(to bottom right,oklch(63.7% .237 25.331),oklch(50.5% .213 27.518))}
+.app-root.has-mini{padding-bottom:4.75rem}
+@media (min-width:768px){.mini-player{left:auto;right:1.25rem;bottom:1.25rem;width:26rem}}
+@media (max-width:359px){.app-tab{font-size:.78125rem;gap:.25rem}.app-tab i{display:none}}
+
+/* ── v0.1.8 ajustes finos (espejo del bloque en app.css) ── */
+@media (max-width:419px){.app-tab i{display:none}}
+#app.has-mini + #install-banner{bottom:calc(4.9rem + env(safe-area-inset-bottom,0px))}
+@media (min-width:768px){#app.has-mini + #install-banner{bottom:5.4rem}}
+
+/* Espejo: .hidden debe poder ocultar el mini (CSS sin capa gana a utilidades) */
+.mini-player.hidden{display:none}

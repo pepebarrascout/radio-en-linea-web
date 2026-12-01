@@ -12,8 +12,11 @@
  *     servidor en api/vote.php)
  *   - PWA: service worker + MediaSession (portada en pantalla
  *     de bloqueo)
- *   - Eventos de analítica Umami: play/stop, votos, pestañas de
- *     programación y avisos push (100% anónimo y defensivo)
+ *   - Pestañas internas (Reproductor/Canciones/Programación) y
+ *     mini-reproductor inferior (v0.1.8): navegar jamás detiene
+ *     el audio — el <audio> vive fuera de los paneles
+ *   - Eventos de analítica Umami: play/stop, votos, cambio de
+ *     pestaña/día y avisos push (100% anónimo y defensivo)
  * ============================================================ */
 (function () {
   'use strict';
@@ -120,8 +123,9 @@
 
   // ── Eventos de analítica (Umami) ──────────────────────────
   // Registra interacciones del oyente en el panel de Umami →
-  // «Eventos»: play/stop del reproductor, votos, cambio de día en
-  // la programación y activación/desactivación de avisos.
+  // «Eventos»: play/stop del reproductor, votos, cambio de
+  // pestaña (Reproductor/Canciones/Programación), cambio de día
+  // en la programación y activación/desactivación de avisos.
   // Umami no usa cookies ni identifica personas: cuenta eventos
   // anónimos con propiedades simples (texto corto).
   // 100% DEFENSIVO: si el tracker no cargó (bloqueador de
@@ -140,6 +144,70 @@
     return String(artist || '').trim().toLowerCase() + '||' + String(title || '').trim().toLowerCase();
   }
 
+  // ── Pestañas internas de la app (v0.1.8) ──────────────────
+  // Tres vistas que viven en la MISMA página (SPA sin framework):
+  // el <audio> está FUERA de los paneles, así que cambiar de
+  // pestaña jamás interrumpe la reproducción — requisito #1.
+  // Solo se alternan clases; no hay recargas ni re-creaciones de
+  // nodos que el reproductor esté usando. El hash de la URL
+  // refleja la vista activa (#canciones, #programacion) para
+  // poder enlazar/compartir una sección concreta.
+  var TABS = ['reproductor', 'canciones', 'programacion'];
+
+  /** Activa una pestaña (panel visible + botón marcado + mini). */
+  function setTab(name, opts) {
+    opts = opts || {};
+    if (TABS.indexOf(name) < 0) name = 'reproductor';
+    var changed = state.activeTab !== name;
+    state.activeTab = name;
+
+    TABS.forEach(function (tab) {
+      var panel = $('panel-' + tab);
+      if (panel) panel.classList.toggle('hidden', tab !== name);
+      var btn = $('tab-btn-' + tab);
+      if (btn) {
+        var selected = tab === name;
+        btn.classList.toggle('app-tab-selected', selected);
+        btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      }
+    });
+
+    updateMiniVisibility();
+
+    // Umami: navegación interna. Solo cuenta si CAMBIA la vista:
+    // re-tocar la pestaña activa (o la restauración del hash al
+    // cargar) es ruido, igual que re-tocar el día activo.
+    if (changed && !opts.silent) {
+      trackEvent('pestana-cambiada', { vista: name });
+    }
+
+    // Deep-link sin recargar (replaceState no añade entradas al
+    // historial ni salta el scroll como lo haría location.hash=).
+    // Solo si la vista CAMBIÓ: re-tocar la pestaña activa no hace
+    // NADA (ni eventos ni URL).
+    if (changed && !opts.fromHash) {
+      try {
+        var url = name === 'reproductor'
+          ? location.pathname + location.search
+          : '#' + name;
+        window.history.replaceState(null, '', url);
+      } catch (e) { /* navegador sin replaceState */ }
+    }
+  }
+
+  /** El mini-reproductor se muestra en TODAS las pestañas menos
+   *  en Reproductor (allí el reproductor grande ya está a la
+   *  vista — dos controles para lo mismo serían confusos). */
+  function updateMiniVisibility() {
+    var mini = $('mini-player');
+    if (!mini) return;
+    var show = state.activeTab !== 'reproductor';
+    mini.classList.toggle('hidden', !show);
+    // Colchón inferior para que la barra no tape el footer
+    var app = $('app');
+    if (app) app.classList.toggle('has-mini', show);
+  }
+
   // ── Estado ─────────────────────────────────────────────────
   var state = {
     theme: (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
@@ -152,6 +220,7 @@
     history: [],
     artworkKey: '',
     artworkSrc: '',
+    activeTab: 'reproductor',   // v0.1.8: pestaña interna activa
   };
 
   // Votos: SOLO el estado del visitante (los conteos NO son públicos)
@@ -391,16 +460,17 @@
   }
 
   function renderHistory() {
-    var section = $('history-section');
     var rows = $('history-rows');
-    if (!section || !rows) return;
+    var empty = $('history-empty');
+    if (!rows) return;
 
     if (!state.history.length) {
-      section.classList.add('hidden');
+      // Estado vacío: la pestaña «Canciones» nunca queda en blanco
       rows.innerHTML = '';
+      if (empty) empty.classList.remove('hidden');
       return;
     }
-    section.classList.remove('hidden');
+    if (empty) empty.classList.add('hidden');
 
     rows.innerHTML = state.history.map(function (song) {
       var pills = '';
@@ -535,6 +605,16 @@
     fill.style.width = pct.toFixed(1) + '%';
   }
 
+  /** Mini-reproductor (v0.1.8): mismo estado que el grande.
+   *  Título (línea 1) y artista (línea 2) en un solo toque. */
+  function renderMiniMeta(np) {
+    var t = $('mini-title');
+    var a = $('mini-artist');
+    if (!t || !a) return;
+    t.textContent = np.title || DEFAULT_NOW_PLAYING.title;
+    a.textContent = np.artist || DEFAULT_NOW_PLAYING.artist;
+  }
+
   function renderPlayer(np) {
     state.nowPlaying = np;
     updateProgressFromNp(np);
@@ -554,6 +634,16 @@
         };
         img.src = state.artworkSrc;
         img.alt = (np.title || '') + ' - ' + (np.artist || '');
+      }
+      // v0.1.8: la portada del mini-reproductor es la MISMA imagen
+      // (ya está en la caché del navegador — cero descargas extra)
+      var miniImg = $('mini-cover');
+      if (miniImg) {
+        miniImg.onerror = function () {
+          miniImg.onerror = null;
+          miniImg.src = PLACEHOLDER_IMG_SMALL;
+        };
+        miniImg.src = state.artworkSrc;
       }
       updateMediaSession(np, state.artworkSrc);
     }
@@ -599,6 +689,8 @@
       $('player-duration').classList.add('hidden');
     }
 
+    // v0.1.8: el mini-reproductor refleja SIEMPRE la misma canción
+    renderMiniMeta(np);
     renderPlayerVotes();
   }
 
@@ -924,6 +1016,15 @@
     if (!btn || !icon) return;
     btn.classList.toggle('playing', state.isPlaying);
     icon.className = 'fas ' + (state.isPlaying ? 'fa-pause' : 'fa-play');
+    // v0.1.8: el botón del mini-reproductor, siempre sincronizado
+    // (mismo estado que el grande: si suena, pausa; si no, play)
+    var miniBtn = $('mini-play');
+    var miniIcon = $('mini-play-icon');
+    if (miniBtn && miniIcon) {
+      miniBtn.classList.toggle('playing', state.isPlaying);
+      miniIcon.className = 'fas ' + (state.isPlaying ? 'fa-pause' : 'fa-play');
+      miniBtn.setAttribute('aria-label', state.isPlaying ? 'Detener radio en vivo' : 'Reproducir radio en vivo');
+    }
     // Waveform decorativa: animada mientras suena, plana en pausa
     var wf = $('waveform');
     if (wf) wf.classList.toggle('playing', state.isPlaying);
@@ -966,6 +1067,24 @@
     // Play / pausa
     var playBtn = $('play-btn');
     if (playBtn) playBtn.addEventListener('click', togglePlay);
+
+    // v0.1.8: play/pausa del mini-reproductor — MISMA función
+    // togglePlay (mismo conteo Umami radio-play/radio-stop y
+    // mismo comportamiento de detención real del stream)
+    var miniPlay = $('mini-play');
+    if (miniPlay) miniPlay.addEventListener('click', togglePlay);
+
+    // v0.1.8: pestañas internas de la app. Delegación en el
+    // <nav>: cambiar de pestaña SOLO alterna clases (el <audio>
+    // está fuera de los paneles — la radio sigue sin interrupción)
+    var appTabs = $('app-tabs');
+    if (appTabs) {
+      appTabs.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-tab]');
+        if (!btn) return;
+        setTab(btn.getAttribute('data-tab'));
+      });
+    }
 
     // Pestañas de días
     var tabs = $('day-tabs');
@@ -1611,6 +1730,14 @@
     applyTheme();
     loadMyVotesLocal();   // marca "ya voté" visible desde el primer render
     initWaveform();       // barras decorativas junto al botón play
+
+    // v0.1.8: restaurar la pestaña pedida en el hash (#canciones,
+    // #programacion) — enlaces compartidos a una sección concreta.
+    // Silencioso: la restauración al cargar no es un clic del oyente.
+    try {
+      setTab((location.hash || '').replace(/^#/, ''), { silent: true, fromHash: true });
+    } catch (e) { /* el hash manda solo si el DOM ya está listo */ }
+
     renderDayTabs();
     renderSchedule();
     renderPlayer(state.nowPlaying);

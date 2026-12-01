@@ -8,6 +8,9 @@
  *   - Editable directamente desde cPanel (no requiere Node)
  *   - PWA instalable (manifest + service worker)
  *   - Portadas del historial + votos 👍/👎 (api/vote.php)
+ *   - Pestañas internas + mini-reproductor inferior (v0.1.8):
+ *     navegar jamás interrumpe la reproducción — el <audio> vive
+ *     FUERA de los paneles y las pestañas solo alternan clases
  *
  *  La lógica dinámica vive en assets/js/app.js
  * ============================================================
@@ -79,7 +82,25 @@
         </div>
       </header>
 
+      <!-- ═══════════ Pestañas de la app (v0.1.8) ═══════════
+           Navegación interna SIN recargar la página: solo alterna
+           la clase .hidden de los paneles (el audio nunca se toca).
+           El hash de la URL refleja la vista (#canciones,
+           #programacion) para poder enlazar una sección concreta. -->
+      <nav id="app-tabs" class="app-tabs-wrap" aria-label="Secciones de la app">
+        <div class="max-w-7xl mx-auto px-4">
+          <div class="app-tabs-row" role="tablist">
+            <button id="tab-btn-reproductor" class="app-tab app-tab-selected" type="button" role="tab" aria-selected="true" aria-controls="panel-reproductor" data-tab="reproductor"><i class="fas fa-play"></i><span>Reproductor</span></button>
+            <button id="tab-btn-canciones" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-canciones" data-tab="canciones"><i class="fas fa-music"></i><span>Canciones</span></button>
+            <button id="tab-btn-programacion" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-programacion" data-tab="programacion"><i class="fas fa-calendar-alt"></i><span>Programación</span></button>
+          </div>
+        </div>
+      </nav>
+
       <main class="max-w-7xl mx-auto px-4 py-6 space-y-8">
+        <!-- ═══════════ Panel: Reproductor ═══════════ -->
+        <div id="panel-reproductor" role="tabpanel" aria-labelledby="tab-btn-reproductor">
+
         <!-- ═══════════ Hero / Reproductor ═══════════ -->
         <section class="player-card rounded-2xl p-6 md:p-8 theme-transition">
           <div class="flex flex-col md:flex-row items-center gap-6 md:gap-8">
@@ -166,8 +187,31 @@
           </div>
         </section>
 
-        <!-- ═══════════ Últimas canciones ═══════════ -->
-        <section id="history-section" class="hidden">
+        <!-- ═══════════ Imagen del estudio ═══════════ -->
+        <section class="studio-section rounded-2xl overflow-hidden relative">
+          <div class="relative h-48 md:h-64">
+            <img
+              src="https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=1200&h=400&fit=crop"
+              alt="Radio studio"
+              class="w-full h-full object-cover"
+            />
+            <div class="studio-overlay absolute inset-0"></div>
+            <div class="absolute bottom-4 left-4 right-4">
+              <p class="text-lg font-bold font-['Poppins'] text-brand">
+                🎙️ Transmitiendo desde nuestro estudio
+              </p>
+              <p class="text-sm text-muted">
+                Las 24 horas del día, los 7 días de la semana
+              </p>
+            </div>
+          </div>
+        </section>
+
+        </div><!-- /panel-reproductor -->
+
+        <!-- ═══════════ Panel: Últimas canciones ═══════════ -->
+        <div id="panel-canciones" class="hidden" role="tabpanel" aria-labelledby="tab-btn-canciones">
+        <section id="history-section">
           <h3 class="text-xl font-bold font-['Poppins'] mb-4 flex items-center gap-2 text-brand">
             <i class="fas fa-history"></i>
             Últimas canciones
@@ -175,9 +219,17 @@
           <div class="list-card rounded-2xl overflow-hidden border theme-transition">
             <div id="history-rows" class="divide-y divide-gray-200/50"></div>
           </div>
+          <!-- Estado vacío: la pestaña nunca queda en blanco;
+               renderHistory alterna entre la lista y este mensaje -->
+          <div id="history-empty" class="hidden list-card rounded-2xl p-8 text-center text-faint theme-transition">
+            <i class="fas fa-history text-3xl mb-2"></i>
+            <p>Aún no hay canciones registradas. En cuanto suene la primera aparecerá aquí.</p>
+          </div>
         </section>
+        </div><!-- /panel-canciones -->
 
-        <!-- ═══════════ Programación semanal ═══════════ -->
+        <!-- ═══════════ Panel: Programación semanal ═══════════ -->
+        <div id="panel-programacion" class="hidden" role="tabpanel" aria-labelledby="tab-btn-programacion">
         <section>
           <h3 class="text-xl font-bold font-['Poppins'] mb-4 flex items-center gap-2 text-brand">
             <i class="fas fa-calendar-alt"></i>
@@ -241,26 +293,7 @@
             <div id="schedule-rows" class="divide-y divide-gray-200/30 hidden"></div>
           </div>
         </section>
-
-        <!-- ═══════════ Imagen del estudio ═══════════ -->
-        <section class="studio-section rounded-2xl overflow-hidden relative">
-          <div class="relative h-48 md:h-64">
-            <img
-              src="https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=1200&h=400&fit=crop"
-              alt="Radio studio"
-              class="w-full h-full object-cover"
-            />
-            <div class="studio-overlay absolute inset-0"></div>
-            <div class="absolute bottom-4 left-4 right-4">
-              <p class="text-lg font-bold font-['Poppins'] text-brand">
-                🎙️ Transmitiendo desde nuestro estudio
-              </p>
-              <p class="text-sm text-muted">
-                Las 24 horas del día, los 7 días de la semana
-              </p>
-            </div>
-          </div>
-        </section>
+        </div><!-- /panel-programacion -->
       </main>
 
       <!-- ═══════════ Footer ═══════════ -->
@@ -283,7 +316,23 @@
           </div>
         </div>
       </footer>
-    </div>
+
+      <!-- ═══════════ Mini-reproductor persistente (v0.1.8) ═══════════
+           Barra inferior (opción elegida) visible en las pestañas
+           Canciones y Programación: portada, título, artista y
+           play/pause. Usa los MISMOS handlers que el reproductor
+           grande — el <audio> es uno solo y nadie lo interrumpe. -->
+      <div id="mini-player" class="mini-player hidden" role="region" aria-label="Mini-reproductor">
+        <img id="mini-cover" src="assets/img/icon-192.png" alt="" class="mini-cover" />
+        <div class="mini-meta">
+          <p id="mini-title" class="mini-title">Que Chilero Radio</p>
+          <p id="mini-artist" class="mini-artist">Tu música, tu onda</p>
+        </div>
+        <button id="mini-play" class="mini-play" type="button" aria-label="Reproducir radio en vivo">
+          <i id="mini-play-icon" class="fas fa-play"></i>
+        </button>
+      </div>
+    </div><!-- /#app -->
 
     <!-- ═══════════ Banner de instalación de la app (PWA) ═══════════ -->
     <div id="install-banner" class="hidden install-banner" role="dialog" aria-label="Instalar aplicación">

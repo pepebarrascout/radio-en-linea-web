@@ -513,3 +513,45 @@ Fecha: 2026-09-15
 - `node --check` limpio en `app.js` y `sw.js`; carga del módulo con DOM mínimo sin errores.
 - Revisión estática: `trackEvent` definida 1 vez y llamada en 6 puntos; nombres de eventos y claves de propiedades sin acentos ni caracteres especiales (compatibles con los límites de Umami v2: nombre ≤ 50, valores ≤ 500).
 - El tracker ya vive en `index.php` (v0.1.6) y coincide con producción — sin cambios en el HTML: los eventos aparecen en el panel al publicar esta versión.
+
+---
+
+# v0.1.8 — Pestañas internas + mini-reproductor + historial de 15 (Fase 1)
+
+*Primera fase del plan acordado con el administrador: primero pestañas y mini-reproductor (esta versión), después SQLite con fichas de artista (Fase 2). Las funciones antes reservadas para v0.1.8 (suscripción por programas + TTL dinámico + Pack SEO) quedan reprogramadas para después de la Fase 2.*
+
+## 🎯 Qué se agrega
+
+| Cambio | Detalle |
+|---|---|
+| **Tres pestañas internas** | La app se organiza en **Reproductor · Canciones · Programación** con una barra de pestañas bajo el header (`role=tablist`, `aria-selected`, `aria-controls`). Son vistas de la MISMA página: cambiar de pestaña solo alterna clases — el `<audio>` vive FUERA de los paneles, así que **la radio jamás se interrumpe** al navegar (requisito #1 del plan). El hash de la URL refleja la vista (`#canciones`, `#programacion`) para enlaces directos; hash desconocido cae a Reproductor |
+| **Mini-reproductor (opción A: barra inferior)** | Barra fija abajo con portada, título (línea 1), artista (línea 2) y play/pausa. Visible en Canciones y Programación; en Reproductor se oculta (el reproductor grande ya está a la vista). Usa el MISMO `togglePlay` que el grande: mismo conteo Umami (`radio-play`/`radio-stop`), misma detención real del stream y botón siempre sincronizado (icono, clase `playing` y `aria-label`). Portada reutiliza la imagen ya descargada por el reproductor (cero peticiones extra). En escritorio se compacta en una tarjeta abajo a la derecha; respeta el `safe-area-inset-bottom` de iOS |
+| **Historial: 10 → 15 canciones** | `MAX_HISTORY` sube a 15 (`api/history-lib.php`): la pestaña Canciones muestra las últimas 15 con portadas y votos. El GC de portadas (`gcCovers`) ya trabajaba sobre el historial completo — sin cambios de lógica; comentarios «top 10» actualizados |
+| **Estado vacío de Canciones** | Si aún no hay canciones registradas, la pestaña muestra un mensaje amable en vez de quedarse en blanco (`#history-empty`) |
+| **Umami: `pestana-cambiada`** | Séptimo evento: se registra SOLO al CAMBIAR de vista (re-tocar la activa y la restauración del hash al cargar no cuentan — mismos criterios que `programacion-dia`) |
+| **Detalles de convivencia** | El banner de instalación se ELEVA cuando el mini está visible (ambos son fijos abajo — no se pisan); en pantallas ≤419px las pestañas ocultan sus iconos para que «Reproductor» y «Programación» quepan completos; colchón inferior (`has-mini`) para que la barra no tape el footer |
+| **Hamburguesa: descartada** | Decisión documentada: con 3 destinos fijos la barra directa es mejor (todo a un toque, navegación siempre visible); el menú hamburguesa esconde la navegación y añade un toque — aporta con 5+ secciones, no con 3 |
+| **Caché del SW** | `qcr-static-v12` → `qcr-static-v13` (index.php, app.css y app.js están precacheados) |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `index.php` | Barra de pestañas (`#app-tabs`, `role=tablist`) + paneles (`#panel-reproductor/-canciones/-programacion`, el estudio pasa al panel del Reproductor) + mini-reproductor (`#mini-player`) + estado vacío del historial; encabezado actualizado |
+| `assets/js/app.js` | `TABS`/`setTab`/`updateMiniVisibility` (clases + aria + hash con `replaceState`, evento solo si cambia), `renderMiniMeta` + portada del mini, sincronización del botón mini en `updatePlayButton`, `renderHistory` con estado vacío, restauración del hash en `init`, botón mini en `bindEvents`; encabezado actualizado |
+| `assets/css/app.css` | Bloque propio nuevo: `.app-tabs-row/.app-tab*` y `.mini-*` (tema claro/oscuro, móvil/escritorio, safe-area, `has-mini`, elevación del banner). **Hallazgo v4:** el CSS propio sin capa SIEMPRE gana a las utilidades de Tailwind — sin `.mini-player.hidden{display:none}` la barra no se oculta |
+| `cssbuild/input.css` | Espejo del bloque nuevo (para que sobreviva a una regeneración de Tailwind) |
+| `api/history-lib.php` | `MAX_HISTORY` 10 → 15 (comentario v0.1.8) |
+| `api/covers-lib.php`, `api/cron-update.php` | Comentarios «top 10» actualizados (sin cambios de lógica) |
+| `sw.js` | `CACHE_NAME` v12 → v13 |
+| `README.md` | Fila de características, API (15), eventos Umami, personalización (CSS/JS) y URL de descarga a v0.1.8 |
+| `CAMBIOS.md` | Esta entrada |
+
+## 🧪 Verificación (v0.1.8)
+
+- `node --check` limpio en `app.js` y `sw.js`; `php -l` limpio en los 4 PHP tocados.
+- **Nueva suite `test-tabs-mini.js`: 69/69** — carga del módulo real con DOM auto-vivificado: estado inicial (mini oculto), cambio de vista (paneles, aria, mini, colchón, `#canciones` con `replaceState`), re-toque de la vista activa sin efectos, regreso al Reproductor (mini se oculta, hash limpio), restauración del hash sin evento y hash desconocido → Reproductor, play del mini (mismo `togglePlay`: `radio-play`/`radio-stop`, iconos sincronizados), y estática (MAX_HISTORY 15, SW v13, CSS app.css + espejo input.css, IDs, `<audio>` fuera de los paneles).
+- Suite Umami ampliada: **29/29** (7 puntos de registro; `pestana-cambiada` solo si cambia).
+- Suite del historial: **16/16** — el test del límite ahora lee `MAX_HISTORY` dinámicamente (deja de estar acoplado al 10).
+- **Visual (navegador real)**: móvil 390px y escritorio 1280px en claro y oscuro — etiquetas completas, mini abajo con portada/título/artista, banner elevado sin pisar, Reproductor sin mini; hash `#canciones`/`#programacion` verificado en la barra de URL; el `<audio>` conserva su `src` tras cambiar de vista 4 veces (nada lo toca).
+

@@ -28,6 +28,7 @@
 | 🖼️ **Portadas de discos** | Miniaturas en caché local servidas desde el propio hosting |
 | 📅 **Programación semanal** | Programas por día y horario editando un simple `programacion.json` |
 | 🗳️ **Votos de oyentes** | Like/dislike anónimo (cookie, 1 voto activo por canción, cambiable) |
+| 🗂️ **Pestañas + mini-reproductor** (v0.1.8) | La app se organiza en tres vistas (**Reproductor · Canciones · Programación**) que viven en la MISMA página: cambiar de pestaña **jamás interrumpe el audio** (no hay recargas). Barra inferior persistente con portada, título, artista y play/pausa en Canciones y Programación (tarjeta compacta abajo a la derecha en escritorio). Enlaces directos a una vista con `#canciones` y `#programacion`. Historial ampliado de 10 a **15 canciones** y estado vacío amable |
 | 🔄 **Ciclo semanal de votos** | Jellyfin consume los totales 1 vez/semana con token; el contador vuelve a cero |
 | 🪪 **itemId de Jellyfin** | Cada voto viaja con el GUID del ítem para que el plugin consulte su base de datos |
 | 🛡️ **Sin dominios expuestos** | El navegador solo habla con tu hosting (proxys de NowPlaying y portadas); el dominio del servidor de la radio nunca aparece en el código ni en la red del cliente |
@@ -61,8 +62,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.7.2/radio-en-linea-web-v0.1.7.2.zip
-   unzip radio-en-linea-web-v0.1.7.2.zip && rm radio-en-linea-web-v0.1.7.2.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.8/radio-en-linea-web-v0.1.8.zip
+   unzip radio-en-linea-web-v0.1.8.zip && rm radio-en-linea-web-v0.1.8.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
@@ -134,8 +135,8 @@ Consulta el historial de Jellyfin cada minuto, registra las canciones nuevas y b
 |---|---|
 | `programacion.json` | Crea una copia de `programacion.json.example` y edítala: programas por día con `dia`, `hora_inicio`, `hora_fin`, `programa`, `descripción` |
 | `index.php` | Textos, estructura del header/footer/hero, fuentes (Google Fonts) y el stream (`<audio src="https://tu-dominio.com/radio">`) |
-| `assets/css/app.css` | Todos los estilos: paleta de colores (variables al inicio del archivo), tipografías, botones, tarjetas, tema claro/oscuro. Bloques propios al final: banner de instalación, `.waveform` (colores y animación de las barras), `.song-progress-*` (barra de progreso) y el azul del día marcado bajo hover (`.tab-btn.tab-selected:hover`) |
-| `assets/js/app.js` | Bloque de configuración al inicio (URLs locales, stream) + render dinámico: filas de programación (`renderSchedule`), íconos de programas (`getProgramIcon`), historial (`renderHistory`), barras de la waveform (`initWaveform`: número y tamaño), progreso (`renderProgress`) y centrado de días (`centerDayTab`) |
+| `assets/css/app.css` | Todos los estilos: paleta de colores (variables al inicio del archivo), tipografías, botones, tarjetas, tema claro/oscuro. Bloques propios al final: banner de instalación, `.waveform` (colores y animación de las barras), `.song-progress-*` (barra de progreso), avisos push (`.push-*`) y desde v0.1.8 las **pestañas de la app** (`.app-tab*`) y el **mini-reproductor** (`.mini-*`) |
+| `assets/js/app.js` | Bloque de configuración al inicio (URLs locales, stream) + render dinámico: filas de programación (`renderSchedule`), íconos de programas (`getProgramIcon`), historial (`renderHistory`), barras de la waveform (`initWaveform`: número y tamaño), progreso (`renderProgress`), centrado de días (`centerDayTab`) y desde v0.1.8 pestañas internas (`setTab`/`TABS`) y mini-reproductor (`updateMiniVisibility`/`renderMiniMeta`) |
 | `api/config.php` | URL del servidor de la radio, token de consumo, clave HTTP del cron, plantilla de imágenes Jellyfin y claves VAPID |
 
 ### Paso 5: Retro-relleno de portadas por itemId (opcional)
@@ -300,7 +301,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 
 | Endpoint | Método | Descripción |
 |---|---|---|
-| `api/history.php` | GET | Historial público (últimas 10 canciones + portadas, sin campos internos) |
+| `api/history.php` | GET | Historial público (últimas 15 canciones + portadas, sin campos internos) |
 | `api/history.php` | POST | Respaldo idempotente desde el navegador (incluye `artworkUrl` para bajar la portada al instante) |
 | `api/nowplaying.php` | GET | Proxy local de "Ahora suena" (caché breve de 5 s; nunca expone el dominio del upstream). Incluye `elapsedSec`/`serverTime` para la barra de progreso |
 | `api/artwork.php` | GET | Proxy de portadas del reproductor (`maxWidth` 16–2048; solo imágenes validadas) |
@@ -329,6 +330,7 @@ Además de las visitas, la web registra **eventos anónimos** en tu panel de Uma
 | `radio-play` | Clic en el botón play del reproductor | — |
 | `radio-stop` | Clic en el botón detener | — |
 | `voto` | Clic en 👍/👎 (reproductor o historial) | `valor` = like / dislike / remove (clic repetido anula) · `origen` = reproductor / historial · `cancion` = «Artista - Título» |
+| `pestana-cambiada` | Cambio de vista en las pestañas de la app (v0.1.8) | `vista` = reproductor / canciones / programacion (re-tocar la vista activa no cuenta; restaurar el hash al cargar tampoco) |
 | `programacion-dia` | Cambio de día en las pestañas de Programación | `dia` = Lunes … Domingo (re-tocar el día activo no cuenta) |
 | `avisos-guardado` | Botón Activar/Guardar del panel de avisos push | `franjas` = noche / manana / tarde / all / none (CSV) |
 | `avisos-desactivado` | Desactivación de los avisos con un toque | — |
