@@ -220,13 +220,6 @@ audio::-webkit-media-controls-panel {
 .program-active { border-left-color: #000080; background-color: rgba(222, 222, 223, 0.6); }
 .dark .program-active { border-left-color: #4466ff; background-color: rgba(0, 0, 128, 0.3); }
 
-/* Sección del estudio */
-.studio-section { background-color: rgba(222, 222, 223, 0.3); }
-.dark .studio-section { background-color: #0d0d2a; }
-
-.studio-overlay { background-image: linear-gradient(to top, #ffffff, rgba(255, 255, 255, 0.6), transparent); }
-.dark .studio-overlay { background-image: linear-gradient(to top, #0a0a1a, rgba(10, 10, 26, 0.6), transparent); }
-
 /* Footer */
 .app-footer { border-color: oklch(0.928 0.006 264.531); background-color: oklch(0.985 0.002 247.839); }
 .dark .app-footer { border-color: rgba(255, 255, 255, 0.1); background-color: #0a0a1a; }
@@ -316,3 +309,57 @@ audio::-webkit-media-controls-panel {
 
 /* Espejo: .hidden debe poder ocultar el mini (CSS sin capa gana a utilidades) */
 .mini-player.hidden{display:none}
+
+/* ── v0.1.9 Fichas de artista (artista.php) — espejo de app.css ──
+   .ficha-link enlaza las filas del historial con la ficha;
+   .share-btn, .ficha-stat y .ficha-portada-vacia visten la ficha
+   (artista.php reutiliza app.css: píldoras, votos, tarjetas). */
+.ficha-link { display: block; flex: 1 1 0%; min-width: 0; text-decoration: none; color: inherit; }
+.ficha-link .flecha-ficha { display: inline-flex; margin-left: 0.3rem; opacity: 0.55; font-size: 10px; }
+.ficha-link:hover p.text-subtle, .ficha-link:focus-visible p.text-subtle { color: oklch(21% .034 264.665); }
+.dark .ficha-link:hover p.text-subtle, .dark .ficha-link:focus-visible p.text-subtle { color: #ffffff; }
+
+.share-btn { width: 2.25rem; height: 2.25rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid oklch(92.8% .006 264.531); background-color: oklch(98.5% .002 247.839); color: oklch(21% .034 264.665); font-size: 0.95rem; cursor: pointer; transition: transform .2s ease, background-image .2s ease, color .2s ease; text-decoration: none; }
+.share-btn:hover { transform: scale(1.1); color: #ffffff; background-image: linear-gradient(to bottom right, #000080, #0000b3); border-color: transparent; }
+.dark .share-btn { background-color: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
+.dark .share-btn:hover { background-image: linear-gradient(to bottom right, #000080, #0000b3); }
+
+.ficha-stat { background-color: oklch(98.5% .002 247.839); border: 1px solid oklch(92.8% .006 264.531); }
+.dark .ficha-stat { background-color: #0d0d2a; border-color: rgba(255, 255, 255, 0.1); }
+.ficha-stat i { font-size: 1rem; color: #000080; }
+.dark .ficha-stat i { color: #5b8dff; }
+.ficha-stat-num { margin: .25rem 0 0; font-size: 1.5rem; font-weight: 800; font-family: 'Poppins', sans-serif; color: oklch(21% .034 264.665); line-height: 1.2; }
+.dark .ficha-stat-num { color: #ffffff; }
+.ficha-stat-num-sm { font-size: 1.05rem; font-weight: 700; }
+.ficha-stat-lbl { margin: .15rem 0 0; font-size: .7rem; color: oklch(55.1% .027 264.364); }
+.dark .ficha-stat-lbl { color: oklch(70.7% .022 261.325); }
+.ficha-portada-vacia { background-image: linear-gradient(to bottom right, #000080, #0000b3); }
+
+/* ── v0.1.9 utilidades de ficha (espejo de app.css): solo las que
+   la ficha usa y el CSS compilado no contiene ── */
+.gap-1\.5 { gap: .375rem; }
+.gap-5 { gap: 1.25rem; }
+.grid { display: grid; }
+.grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.h-32 { height: 8rem; }
+.w-32 { width: 8rem; }
+.leading-tight { line-height: 1.25; }
+.max-w-4xl { max-width: 56rem; }
+.max-w-md { max-width: 28rem; }
+.mb-3 { margin-bottom: .75rem; }
+.mb-6 { margin-bottom: 1.5rem; }
+.p-5 { padding: 1.25rem; }
+.space-y-6 > :not(:last-child) { margin-bottom: 1.5rem; }
+.text-\[11px\] { font-size: 11px; }
+.hover\:text-brand:hover { color: navy; }
+.dark .hover\:text-brand:hover { color: #ffffff; }
+@media (min-width: 768px) {
+  .md\:gap-4 { gap: 1rem; }
+  .md\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .md\:h-40 { height: 10rem; }
+  .md\:w-20 { width: 5rem; }
+  .md\:w-40 { width: 10rem; }
+  .md\:items-start { align-items: flex-start; }
+  .md\:p-7 { padding: 1.75rem; }
+  .md\:text-4xl { font-size: 2.25rem; line-height: 2.5rem; }
+}

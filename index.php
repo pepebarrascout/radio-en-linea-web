@@ -11,6 +11,9 @@
  *   - Pestañas internas + mini-reproductor inferior (v0.1.8):
  *     navegar jamás interrumpe la reproducción — el <audio> vive
  *     FUERA de los paneles y las pestañas solo alternan clases
+ *   - Fichas de artista (v0.1.9): cada artista con reproducciones
+ *     registradas tiene su página pública (artista.php) con las
+ *     últimas 150 canciones cronológicas, estadísticas y votos
  *
  *  La lógica dinámica vive en assets/js/app.js
  * ============================================================
@@ -91,7 +94,7 @@
         <div class="max-w-7xl mx-auto px-4">
           <div class="app-tabs-row" role="tablist">
             <button id="tab-btn-reproductor" class="app-tab app-tab-selected" type="button" role="tab" aria-selected="true" aria-controls="panel-reproductor" data-tab="reproductor"><i class="fas fa-play"></i><span>Reproductor</span></button>
-            <button id="tab-btn-canciones" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-canciones" data-tab="canciones"><i class="fas fa-music"></i><span>Canciones</span></button>
+            <button id="tab-btn-canciones" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-canciones" data-tab="canciones"><i class="fas fa-music"></i><span>Música</span></button>
             <button id="tab-btn-programacion" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-programacion" data-tab="programacion"><i class="fas fa-calendar-alt"></i><span>Programación</span></button>
           </div>
         </div>
@@ -183,26 +186,6 @@
                      plana al pausar (JS genera las barras; CSS las anima) -->
                 <div id="waveform" class="waveform" aria-hidden="true"></div>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ═══════════ Imagen del estudio ═══════════ -->
-        <section class="studio-section rounded-2xl overflow-hidden relative">
-          <div class="relative h-48 md:h-64">
-            <img
-              src="https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=1200&h=400&fit=crop"
-              alt="Radio studio"
-              class="w-full h-full object-cover"
-            />
-            <div class="studio-overlay absolute inset-0"></div>
-            <div class="absolute bottom-4 left-4 right-4">
-              <p class="text-lg font-bold font-['Poppins'] text-brand">
-                🎙️ Transmitiendo desde nuestro estudio
-              </p>
-              <p class="text-sm text-muted">
-                Las 24 horas del día, los 7 días de la semana
-              </p>
             </div>
           </div>
         </section>

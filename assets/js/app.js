@@ -12,9 +12,12 @@
  *     servidor en api/vote.php)
  *   - PWA: service worker + MediaSession (portada en pantalla
  *     de bloqueo)
- *   - Pestañas internas (Reproductor/Canciones/Programación) y
+ *   - Pestañas internas (Reproductor/Música/Programación) y
  *     mini-reproductor inferior (v0.1.8): navegar jamás detiene
  *     el audio — el <audio> vive fuera de los paneles
+ *   - Fichas de artista (v0.1.9): el nombre de cada artista con
+ *     ficha enlaza a su página (artista.php) desde la pestaña
+ *     Música; el registro envía también el álbum
  *   - Eventos de analítica Umami: play/stop, votos, cambio de
  *     pestaña/día y avisos push (100% anónimo y defensivo)
  * ============================================================ */
@@ -480,15 +483,27 @@
       if (song.duration) {
         pills += '<span class="text-xs px-2 py-0.5 rounded-full hidden md:inline pill-soft"><i class="fas fa-clock mr-1 text-[10px]"></i>' + esc(song.duration) + '</span>';
       }
+      // v0.1.9: si el artista ya tiene ficha (nace con su primera
+      // reproducción registrada), el bloque título/artista es un
+      // enlace a artista.php. Sin ficha, la fila queda como siempre.
+      var media = '<div class="flex-1 min-w-0">' +
+        '<p class="font-medium truncate">' + esc(song.title) + '</p>' +
+        '<p class="text-sm truncate text-subtle">' + esc(song.artist) + '</p>' +
+        '</div>';
+      if (song.artistUrl) {
+        media = '<a href="' + esc(song.artistUrl) + '" class="ficha-link" ' +
+          'title="Ver ficha de ' + esc(song.artist) + '">' +
+          '<p class="font-medium truncate">' + esc(song.title) + '</p>' +
+          '<p class="text-sm truncate text-subtle">' + esc(song.artist) +
+          '<i class="fas fa-arrow-right flecha-ficha"></i></p>' +
+          '</a>';
+      }
       return '' +
         '<div class="row flex items-center gap-4 p-3 md:p-4 transition-colors">' +
         // La hora se oculta en móvil: da más espacio al nombre de la canción
         '<span class="hidden md:inline-block text-sm font-mono w-14 text-center flex-shrink-0 text-faint">' + esc(song.time) + '</span>' +
         coverHtmlFor(song) +
-        '<div class="flex-1 min-w-0">' +
-        '<p class="font-medium truncate">' + esc(song.title) + '</p>' +
-        '<p class="text-sm truncate text-subtle">' + esc(song.artist) + '</p>' +
-        '</div>' +
+        media +
         '<div class="flex items-center gap-2 flex-shrink-0">' +
         pills +
         voteButtonsHtml(song.artist, song.title, song.itemId, 'xs') +
@@ -710,6 +725,7 @@
             itemId: data.itemId || '',
             duration: data.duration,
             genre: data.genre,
+            album: data.album || '',             // v0.1.9: fichas de artista
             artworkUrl: data.artworkUrl || '',   // ⭐ el servidor baja la portada AL INSTANTE (sin esperar al cron)
           }).then(loadHistory);
         }

@@ -214,6 +214,10 @@ $song = [
     'itemId'   => (string)($data['itemId'] ?? ''),   // ID de Jellyfin (para votos y consultas)
     'genre'    => (string)($data['genre'] ?? ''),
     'duration' => (string)($data['duration'] ?? ''),
+    'album'    => (string)($data['album'] ?? ''),    // v0.1.9: fichas de artista
+    // Solo para estadísticas (no se guarda en el historial): permite
+    // bajar la og:image del PRIMER álbum justo cuando nace la ficha.
+    'artworkUrl' => $artworkUrl,
 ];
 
 [$registered, $history, $reason] = registerSong($song);
@@ -250,6 +254,19 @@ $log['reason']     = $reason;
 $log['cover']      = $coverStatus;
 $log['covers_gc']  = $coversDeleted;
 $log['covers_backfill'] = $backfill;
+
+// ── v0.1.9 — Resultado de las fichas de artista (SQLite) ──
+// registerSong alimenta la base de datos de fichas; aquí solo se
+// reporta cómo fue (el cron nunca interviene en el proceso).
+$statsLast = $GLOBALS['QCR_STATS_LAST'] ?? null;
+if ($registered && is_array($statsLast)) {
+    $log['fichas'] = [
+        'ok'          => !empty($statsLast['ok']),
+        'nueva_ficha' => !empty($statsLast['nueva_ficha']),
+        'slug'        => (string)($statsLast['slug'] ?? ''),
+        'error'       => $statsLast['error'] ?? null,
+    ];
+}
 $log['song']       = [
     'title'  => $title,
     'artist' => $artist,
@@ -265,6 +282,16 @@ if ($isCli) {
 
     if ($verbose) {
         echo $line . "\n";
+        if (isset($log['fichas'])) {
+            $f = $log['fichas'];
+            if (!empty($f['nueva_ficha'])) {
+                echo "Ficha de artista NUEVA: " . $f['slug'] . "\n";
+            } elseif (!empty($f['ok'])) {
+                echo "Fichas: pase acumulado (" . $f['slug'] . ")\n";
+            } else {
+                echo "Fichas: ERROR (" . ($f['error'] ?? '?') . ")\n";
+            }
+        }
         if ($coversDeleted > 0) {
             echo "Portadas fuera del listado borradas: {$coversDeleted}\n";
         }

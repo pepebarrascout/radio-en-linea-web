@@ -6,6 +6,8 @@ api/data/*
 !api/data/.htaccess
 api/covers/*
 !api/covers/.htaccess
+api/artist-img/*
+!api/artist-img/.htaccess
 api/history.json
 api/cron-update.log
 

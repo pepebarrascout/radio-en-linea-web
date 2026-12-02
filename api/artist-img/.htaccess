@@ -1,0 +1,26 @@
+# Imágenes de las fichas de artista — Que Chilero Radio (v0.1.9)
+# og:image de cada ficha: la imagen del PRIMER álbum reproducido
+# (600px, descargada al nacer la ficha). Son PÚBLICAS: los enlaces
+# compartidos en redes las muestran y los buscadores las indexan.
+
+<IfModule mod_authz_core.c>
+    <Files "*.tmp">
+        Require all denied
+    </Files>
+</IfModule>
+
+<IfModule !mod_authz_core.c>
+    <Files "*.tmp">
+        Order allow,deny
+        Deny from all
+    </Files>
+</IfModule>
+
+Options -Indexes
+
+# Una imagen por artista (no cambian): deja cachear 1 día
+<IfModule mod_headers.c>
+    <FilesMatch "\.(jpg|jpeg|png|webp)$">
+        Header set Cache-Control "public, max-age=86400"
+    </FilesMatch>
+</IfModule>

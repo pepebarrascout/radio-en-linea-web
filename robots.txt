@@ -1,0 +1,25 @@
+# Que Chilero Radio — robots.txt (v0.1.9)
+# Rastrea todo el sitio libremente: la radio y las fichas de
+# artista son contenido público pensado para buscadores.
+# Endpoints de datos y administración: fuera del índice.
+
+User-agent: *
+Allow: /
+Disallow: /api/data/
+Disallow: /api/artist-img/*.tmp
+Disallow: /api/history.php
+Disallow: /api/nowplaying.php
+Disallow: /api/artwork.php
+Disallow: /api/vote.php
+Disallow: /api/votes.php
+Disallow: /api/cron-update.php
+Disallow: /api/cron-update.log
+Disallow: /api/maintenance.php
+Disallow: /api/push-trigger.php
+Disallow: /api/push-subscribe.php
+Disallow: /api/push-config.php
+Disallow: /api/history.json
+
+# Sitemap dinámico (radio + fichas de artista, siempre fresco):
+# declarar la URL absoluta en Google Search Console:
+#   https://TU-DOMINIO/sitemap.php

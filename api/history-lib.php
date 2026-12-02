@@ -9,6 +9,13 @@
  *
  *  Contiene la configuración y la lógica de registro
  *  idempotente del historial de canciones.
+ *
+ *  v0.1.9 — Cada pase REAL registrado alimenta además la base de
+ *  datos de estadísticas y fichas de artista (api/stats-lib.php,
+ *  SQLite en api/data/stats.db): las fichas nacen con la primera
+ *  reproducción registrada. La carga de stats-lib es diferida y
+ *  sus fallos son silenciosos: el historial sigue funcionando
+ *  aunque la base de datos no esté disponible.
  * ============================================================
  */
 
@@ -257,6 +264,7 @@ function registerSong(array $song): array
         'itemId'   => sanitizeItemId((string)($song['itemId'] ?? '')),   // ID de Jellyfin
         'genre'    => trim((string)($song['genre'] ?? '')),
         'duration' => trim((string)($song['duration'] ?? '')),
+        'album'    => trim((string)($song['album'] ?? '')),   // v0.1.9: fichas
         'time'     => date('H:i'),   // hora de Guatemala
         'ts'       => time(),
     ];
@@ -273,6 +281,27 @@ function registerSong(array $song): array
     fflush($fp);
     flock($fp, LOCK_UN);
     fclose($fp);
+
+    // ── v0.1.9 — Estadísticas y fichas de artista (SQLite) ──
+    // Este bloque SOLO corre con un pase REAL y nuevo (los rebotes
+    // y duplicados salieron antes por 'already_recorded'), así que
+    // cada fila de fichas/pases es una emisión de verdad. La carga
+    // de stats-lib es diferida y TODO está protegido: si la base
+    // de datos falla, el historial ya quedó escrito y sigue vivo.
+    try {
+        if (!function_exists('qcrStatsRegisterPlay')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        // El artworkRaw permite bajar la og:image del primer álbum
+        // justo cuando nace la ficha (viene del cron o del navegador).
+        $GLOBALS['QCR_STATS_LAST'] = qcrStatsRegisterPlay(
+            $newSong,
+            (int)$newSong['ts'],
+            (string)($song['artworkUrl'] ?? '')
+        );
+    } catch (Throwable $e) {
+        $GLOBALS['QCR_STATS_LAST'] = ['ok' => false, 'nueva_ficha' => false, 'slug' => '', 'error' => 'stats_excepcion'];
+    }
 
     return [true, $history, 'registered'];
 }

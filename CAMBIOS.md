@@ -555,3 +555,53 @@ Fecha: 2026-09-15
 - Suite del historial: **16/16** — el test del límite ahora lee `MAX_HISTORY` dinámicamente (deja de estar acoplado al 10).
 - **Visual (navegador real)**: móvil 390px y escritorio 1280px en claro y oscuro — etiquetas completas, mini abajo con portada/título/artista, banner elevado sin pisar, Reproductor sin mini; hash `#canciones`/`#programacion` verificado en la barra de URL; el `<audio>` conserva su `src` tras cambiar de vista 4 veces (nada lo toca).
 
+
+# v0.1.9 — Fichas de artista con base de datos SQLite (Fase 2)
+
+*Segunda fase del plan acordado: primero pestañas y mini-reproductor (v0.1.8, ya en producción y verificada por el administrador: «funciona perfectamente»), después SQLite + fichas (esta versión). Incluye tres ajustes pedidos al aprobar la Fase 1: quitar la imagen del estudio y su texto, renombrar la pestaña «Canciones» a «Música», y dejar preparado el camino para el panel de estadísticas de Umami (la siguiente implementación).*
+
+## 🎯 Qué se agrega
+
+| Cambio | Detalle |
+|---|---|
+| **Base de datos SQLite de fichas** | `api/data/stats.db` (carpeta protegida por `.htaccess`): tablas `artistas` (clave, nombre, slug, géneros acumulados, primera/última reproducción, total de reproducciones, tiempo total en segundos, estado de la og:image) y `pases` (una fila por emisión real). WAL + `busy_timeout` para convivir con el cron y el respaldo del navegador. **Histórico desde cero**: las fichas nacen con la primera reproducción registrada tras la actualización, sin importar nada anterior |
+| **Hook en el registro del historial** | `registerSong()` alimenta las fichas SOLO cuando registra un pase real y nuevo (los rebotes/duplicados ya salían por `already_recorded`): cada fila de `pases` es una emisión de verdad. Carga diferida de `stats-lib.php` y fallos 100% silenciosos: si la BD no está disponible, el historial ya quedó escrito y la radio sigue normal (el cron reporta `Fichas: ERROR` en `--verbose` y el test de rotura lo verifica) |
+| **Ficha pública de artista** | `artista.php?a=slug`: cabecera con imagen + nombre + géneros + compartir (WhatsApp, Facebook, X, Telegram, copiar enlace y compartir nativo del móvil), 4 tarjetas de estadísticas (reproducciones, tiempo total legible, primera y última vez en antena) y las **últimas 150 canciones en orden cronológico** (la más antigua arriba) con fecha/hora, álbum, género, duración y votos 👍/👎. 404 amable para artistas sin ficha |
+| **og:image = primer álbum reproducido** | Al nacer la ficha se baja la portada que Jellyfin expone en ese momento (es justamente la del primer pase) a 600px y queda en `api/artist-img/{clave}.jpg` (pública, una por artista, sin GC). Validación doble: magic bytes + `getimagesizefromstring`. Si falló, reintenta cada 6 h cuando el artista vuelve a sonar o por itemId con la plantilla `QCR_JELLYFIN_IMAGES_URL`. La imagen del artista desde Jellyfin queda para una versión futura; la del álbum más reproducido se descartó por coste (decisión del administrador) |
+| **Enlaces desde la pestaña Música** | `api/history.php` añade `artistUrl` a cada fila cuyo artista ya tiene ficha (UNA consulta para las 15 filas) y `app.js` convierte el bloque título/artista en enlace con flecha →. El registro del navegador envía también el `album` (el cron ya lo enviaba) |
+| **SEO completo por ficha** | `title`/`description` por artista, `canonical` derivado de la petición (funciona en raíz o subcarpeta, sin dominios hardcodeados), `og:*`/`twitter:*`, **JSON-LD MusicGroup**, `ETag` + `Last-Modified` con respuesta **304** real, `sitemap.php` dinámico (portada + TODAS las fichas con `lastmod` real, 304 por ETag) y `robots.txt` (bloquea los endpoints privados, deja las imágenes públicas) |
+| **Umami por artista** | La ficha carga el mismo tracker: el pageview de la URL ya separa cada artista, y `assets/js/ficha.js` añade el evento **`ficha-visitada`** con el slug. Los votos desde la ficha disparan el evento `voto` con `origen: 'ficha'` |
+| **Votos en la ficha** | Mismo contrato que la radio (`api/vote.php`, cookie anónima, voto cambiable/anulable, optimista con reversión): **solo se ve el voto propio, sin conteos públicos** y NO se guardan en la base de datos de fichas (decisión del administrador: quizá en el futuro) |
+| **Ajustes pedidos tras la Fase 1** | (1) El reproductor ya NO muestra la imagen del estudio ni el texto «🎙️ Transmitiendo desde nuestro estudio / Las 24 horas…» (reglas `.studio-*` fuera de app.css y del espejo input.css). (2) La pestaña se llama **«Música»** (los ids internos y el hash `#canciones` se conservan para no romper enlaces ni continuidad de estadísticas) |
+| **Caché del SW** | `qcr-static-v13` → `qcr-static-v14` (index.php, app.css y app.js están precacheados) |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `api/stats-lib.php` (NUEVO) | El corazón de la Fase 2: PDO SQLite con esquema creado al vuelo, `qcrStatsRegisterPlay()` (acumular o nacer ficha + pase), slugs únicos con transliteración, og:image persistente con reintento por itemId, `qcrStatsLinksDeArtistas()` (1 query para el historial), `qcrStatsFichaPorSlug()` (artista + 150 pases cronológicos) y `qcrStatsFilasSitemap()` |
+| `api/history-lib.php` | Hook diferido a stats-lib tras la escritura del historial + campo `album` en la entrada |
+| `api/covers-lib.php` | `historyToPublicWithCovers()` añade `artistUrl` por fila cuando la ficha existe |
+| `api/cron-update.php` | Envía `album` y `artworkUrl` al registro; log de fichas en `--verbose` (`Ficha de artista NUEVA: slug` / pase acumulado / error) y en la respuesta HTTP de health-check |
+| `artista.php` (NUEVO) | La ficha completa (caché HTTP, SEO, votos, compartir, Umami, 404 amable) |
+| `sitemap.php` (NUEVO) | Sitemap XML dinámico sin configuración (base derivada de la petición) |
+| `robots.txt` (NUEVO) | Rastreo abierto para el sitio público, bloqueo de endpoints de datos/administración |
+| `assets/js/ficha.js` (NUEVO) | Tema claro/oscuro compartido (`qcr-theme`), votos propios optimistas, copiar/compartir, `ficha-visitada` |
+| `assets/js/app.js` | Enlace a ficha en `renderHistory` (`ficha-link` + flecha) y `album` en el respaldo del navegador |
+| `assets/css/app.css` | Bloque v0.1.9 (`.ficha-link`, `.share-btn`, `.ficha-stat*`, `.ficha-portada-vacia`) + mini-utilidades que la ficha usa y el CSS compilado no tenía (`grid-cols-2/4`, `w-32`, `md:text-4xl`…); reglas `.studio-*` eliminadas |
+| `cssbuild/input.css` | Espejo completo del bloque v0.1.9; bloque del estudio eliminado |
+| `index.php` | Pestaña «Música», sección del estudio eliminada, encabezado actualizado |
+| `sw.js` | `CACHE_NAME` v13 → v14 |
+| `api/artist-img/.htaccess` (NUEVO) | Carpeta pública de og:images (bloquea `.tmp`, sin listados, caché 1 día) |
+| `.gitignore` | `api/artist-img/*` excepto su `.htaccess` |
+| `README.md` | Fichas de artista (sección nueva), requisitos PDO SQLite, archivos de datos (`stats.db`, `artist-img`), API, eventos Umami (`ficha-visitada`, `voto origen ficha`), estructura, solución de problemas (BD/og:image/Search Console) y URL de descarga a v0.1.9 |
+| `CAMBIOS.md` | Esta entrada |
+| `scripts/make-release-zip.sh` | Incluye los 6 archivos nuevos + `api/artist-img/.htaccess`; el escaneo anti-runtime bloquea también `stats.db` |
+
+## 🧪 Verificación (v0.1.9)
+
+- `php -l` limpio en los 8 PHP tocados; `node --check` limpio en `app.js`, `ficha.js` y `sw.js`.
+- **Nueva suite de integración `test-fase10.sh`: 75/75** con servidor PHP real y mock de Jellyfin: pestaña «Música» y estudio eliminado; ficha nace con el primer pase (`Ficha de artista NUEVA: los-chiles-verdes`); idempotencia (re-run no duplica ni en SQLite); acumulación (2 pases → `reproducciones:2`, `segundos:475`); og:image descargada al nacer y JPEG válido; `artistUrl` en el historial; ficha 200/304/404 + slug inválido → 404; H1, og/canonical/JSON-LD, orden cronológico, tiempo legible, compartir y nota de votos personales; votos con cookie (sin conteos en la respuesta y sin tocar la BD de fichas); slugs con acentos y colisión resuelta con sufijo estable; sitemap XML + 304; robots.txt; ficha por la vía navegador; **rotura de BD → el historial sigue registrando**; anti-secretos.
+- Suites previas en verde: `test-tabs-mini.js` **69/69**, `test-umami-events.js` **29/29** (actualizadas a v14), `test-history-lib.php` **16/16** (ahora corre en /tmp: no toca `api/history.json` real ni la BD de fichas).
+- **Interacción real en navegador**: clic en 👍 de la ficha → botón activo + voto persistido del lado servidor; toggle de tema → oscuro + icono sol + `localStorage` guardado.
+- **Visual (navegador real)**: ficha en escritorio 1280px y móvil 390px, claro y oscuro — imagen contenida, tarjetas de estadísticas en 2×2 (móvil) y 4 columnas (escritorio), filas cronológicas con píldoras y votos, compartir centrado en móvil; index sin la imagen del estudio y con la pestaña «Música»; todas las filas de Música con flecha a su ficha; mini-reproductor y banner de instalación conviviendo.

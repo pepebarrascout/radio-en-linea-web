@@ -49,16 +49,40 @@ define('COVERS_BACKFILL_STATE_FILE', getenv('QCR_BACKFILL_STATE_FILE') ?: __DIR_
  * local ("cover") de cada canción cuando ya está en caché.
  * Si una canción no tiene portada, el campo es null y la web
  * muestra su marcador de posición.
+ *
+ * v0.1.9 — Añade también "artistUrl" (enlace a la ficha del
+ * artista en artista.php) SOLO cuando la ficha ya existe. Una
+ * única consulta para todas las filas; si la base de datos de
+ * estadísticas no está disponible, el campo simplemente no va.
  */
 function historyToPublicWithCovers(array $history): array
 {
+    $slugs = [];
+    try {
+        if (!function_exists('qcrStatsLinksDeArtistas')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        $slugs = qcrStatsLinksDeArtistas(array_map(
+            static function ($entry) {
+                return (string)($entry['artist'] ?? '');
+            },
+            $history
+        ));
+    } catch (Throwable $e) {
+        $slugs = [];   // sin fichas: la web sigue funcionando igual
+    }
+
     return array_values(array_map(
-        static function ($entry) {
+        static function ($entry) use ($slugs) {
             unset($entry['ts']);
             $entry['cover'] = coverUrlFor(
                 (string)($entry['artist'] ?? ''),
                 (string)($entry['title'] ?? '')
             );
+            $artist = (string)($entry['artist'] ?? '');
+            if ($artist !== '' && isset($slugs[$artist]) && $slugs[$artist] !== '') {
+                $entry['artistUrl'] = './artista.php?a=' . rawurlencode($slugs[$artist]);
+            }
             return $entry;
         },
         $history

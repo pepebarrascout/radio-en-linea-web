@@ -1,0 +1,413 @@
+<?php
+/**
+ * ============================================================
+ *  Que Chilero Radio — Ficha pública de artista (v0.1.9)
+ * ============================================================
+ *  Cada artista con reproducciones registradas tiene SU página:
+ *
+ *      artista.php?a={slug}
+ *
+ *  Las fichas NACEN con la primera reproducción registrada
+ *  (api/stats-lib.php, SQLite en api/data/stats.db). Aquí se ve:
+ *
+ *    - Nombre, géneros e imagen del primer álbum reproducido
+ *      (og:image descargada al nacer la ficha).
+ *    - Primera y última reproducción, total de reproducciones y
+ *      tiempo total de emisión (legible).
+ *    - Las ÚLTIMAS 150 canciones en orden cronológico, con votos
+ *      👍/👎 propios (sin conteos públicos: no son datos del
+ *      servidor, cada visitante solo ve el suyo).
+ *    - Botones para compartir en redes (WhatsApp, Facebook, X,
+ *      Telegram, copiar y compartir nativo en móvil).
+ *    - Umami: cada ficha se mide por separado (pageview de la URL
+ *      + evento 'ficha-visitada' con el slug).
+ *
+ *  SEO y velocidad: SQLite lee en milisegundos, la respuesta lleva
+ *  ETag/Last-Modified (304 real para crawlers), canonical, og:*,
+ *  JSON-LD MusicGroup y aparece en sitemap.php.
+ * ============================================================
+ */
+
+require_once __DIR__ . '/api/stats-lib.php';
+
+// ── Resolución del artista ───────────────────────────────────
+
+$slug = trim((string)($_GET['a'] ?? ''));
+$ficha = ($slug !== '') ? qcrStatsFichaPorSlug($slug) : null;
+
+if (!$ficha) {
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: public, max-age=300');
+    ?><!doctype html>
+<html lang="es" class="light" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Artista no encontrado — Que Chilero Radio</title>
+    <meta name="robots" content="noindex, follow" />
+    <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
+    <link rel="stylesheet" href="assets/css/app.css" />
+    <style>
+      html, body { margin: 0; padding: 0; min-height: 100%; }
+      html.light, html.light body { background-color: #ffffff; color: #1a1a1a; }
+      html.dark, html.dark body { background-color: #0a0a1a; color: #ffffff; }
+    </style>
+  </head>
+  <body>
+    <div class="min-h-screen flex items-center justify-center px-4">
+      <div class="player-card rounded-2xl p-8 text-center max-w-md">
+        <i class="fas fa-user-slash text-3xl text-faint mb-3"></i>
+        <h1 class="text-xl font-bold font-['Poppins'] text-brand mb-2">Esta ficha todavía no existe</h1>
+        <p class="text-sm text-muted mb-1">Las fichas de artista nacen en cuanto el artista suena en la radio.</p>
+        <p class="text-sm text-faint mb-6">Revisa el enlace o vuelve a la radio: tal vez ya esté en camino.</p>
+        <a href="./" class="inline-flex items-center gap-2 px-4 py-2 rounded-full font-medium text-sm text-white" style="background-image:linear-gradient(to bottom right,#000080,#0000b3)">
+          <i class="fas fa-arrow-left"></i> Volver a la radio
+        </a>
+      </div>
+    </div>
+  </body>
+</html><?php
+    exit;
+}
+
+$artista = $ficha['artista'];
+$pases   = $ficha['pases'];
+
+$clave         = (string)$artista['clave'];
+$nombre        = (string)$artista['nombre'];
+$ogEstado      = (int)$artista['og_estado'];
+$reproducciones = (int)$artista['reproducciones'];
+$segundos      = (int)$artista['segundos'];
+$primera       = (int)$artista['primera'];
+$ultima        = (int)$artista['ultima'];
+$generos       = json_decode((string)$artista['generos'], true);
+if (!is_array($generos)) {
+    $generos = [];
+}
+
+// ── URLs absolutas (sin dominios en el código: se derivan de la
+//    petición, valen con dominio raíz o subcarpeta) ──
+$scheme = 'http';
+if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) {
+    $scheme = 'https';
+}
+$host = (string)($_SERVER['HTTP_HOST'] ?? '');
+$basePath = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/artista.php'))), '/');
+if ($basePath === '.') {
+    $basePath = '';
+}
+$base = $scheme . '://' . $host . $basePath;
+$canonical = $base . '/artista.php?a=' . rawurlencode($slug);
+
+$ogRelativa = qcrStatsOgUrlRelativa($clave, $ogEstado);
+$ogAbsoluta = $ogRelativa !== null
+    ? $base . '/api/artist-img/' . $clave . '.jpg'
+    : $base . '/assets/img/icon-512.png';
+
+// ── Caché HTTP: ETag + Last-Modified (304 para crawlers) ──
+$etag = '"f' . substr($clave, 0, 10) . '-' . $ultima . '-' . $reproducciones . '"';
+header('Cache-Control: public, max-age=60');
+header('ETag: ' . $etag);
+header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $ultima) . ' GMT');
+if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+    http_response_code(304);
+    exit;
+}
+
+// ── Textos ──
+function h(?string $t): string
+{
+    return htmlspecialchars((string)$t, ENT_QUOTES, 'UTF-8');
+}
+
+$MESES = [1 => 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function fechaCorta(int $ts, array $MESES): string
+{
+    $anio = (int)date('Y', $ts);
+    $actual = (int)date('Y');
+    return date('j', $ts) . ' ' . $MESES[(int)date('n', $ts)] . ($anio !== $actual ? ' ' . substr((string)$anio, -2) : '');
+}
+
+function fechaLarga(int $ts, array $MESES): string
+{
+    return date('j', $ts) . ' de ' . ['1' => 'enero', '2' => 'febrero', '3' => 'marzo', '4' => 'abril', '5' => 'mayo', '6' => 'junio', '7' => 'julio', '8' => 'agosto', '9' => 'septiembre', '10' => 'octubre', '11' => 'noviembre', '12' => 'diciembre'][(string)(int)date('n', $ts)] . ' de ' . date('Y', $ts);
+}
+
+function segundosLegibles(int $s): string
+{
+    if ($s <= 0) {
+        return '—';
+    }
+    $dias = intdiv($s, 86400);
+    $horas = intdiv($s % 86400, 3600);
+    $min = intdiv($s % 3600, 60);
+    $partes = [];
+    if ($dias > 0) {
+        $partes[] = $dias . ($dias === 1 ? ' día' : ' días');
+    }
+    if ($horas > 0) {
+        $partes[] = $horas . ($horas === 1 ? ' hora' : ' horas');
+    }
+    if ($min > 0) {
+        $partes[] = $min . ($min === 1 ? ' minuto' : ' minutos');
+    }
+    if ($partes === []) {
+        return 'menos de un minuto';
+    }
+    if (count($partes) === 1) {
+        return $partes[0];
+    }
+    return implode(', ', array_slice($partes, 0, -1)) . ' y ' . end($partes);
+}
+
+$tiempoTotal = segundosLegibles($segundos);
+$descripcion = "Escucha a {$nombre} en Que Chilero Radio: {$reproducciones} " . ($reproducciones === 1 ? 'reproducción' : 'reproducciones')
+    . ' en antena, sus últimas canciones y su historial completo desde ' . fechaLarga($primera, $MESES) . '.';
+$shareText = "Escucha a {$nombre} en Que Chilero Radio — Tu música, tu onda";
+
+$jsonld = json_encode([
+    '@context'    => 'https://schema.org',
+    '@type'       => 'MusicGroup',
+    'name'        => $nombre,
+    'url'         => $canonical,
+    'image'       => $ogAbsoluta,
+    'description' => $descripcion,
+    'genre'       => array_values(array_filter(array_map('trim', $generos))),
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
+?><!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title><?php echo h($nombre); ?> — Que Chilero Radio</title>
+    <meta name="description" content="<?php echo h($descripcion); ?>" />
+    <link rel="canonical" href="<?php echo h($canonical); ?>" />
+
+    <!-- Open Graph / Twitter (og:image = imagen del primer álbum reproducido) -->
+    <meta property="og:type" content="profile" />
+    <meta property="og:site_name" content="Que Chilero Radio" />
+    <meta property="og:title" content="<?php echo h($nombre); ?> — Que Chilero Radio" />
+    <meta property="og:description" content="<?php echo h($descripcion); ?>" />
+    <meta property="og:url" content="<?php echo h($canonical); ?>" />
+    <meta property="og:image" content="<?php echo h($ogAbsoluta); ?>" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="<?php echo h($nombre); ?> — Que Chilero Radio" />
+    <meta name="twitter:description" content="<?php echo h($descripcion); ?>" />
+    <meta name="twitter:image" content="<?php echo h($ogAbsoluta); ?>" />
+
+    <script type="application/ld+json"><?php echo $jsonld; ?></script>
+
+    <!-- PWA + tema guardado ANTES de pintar (evita destello) -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#000080" />
+    <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('qcr-theme');
+          if (t !== 'light' && t !== 'dark') t = 'light';
+          document.documentElement.classList.add(t);
+          document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {
+          document.documentElement.classList.add('light');
+        }
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; }
+      html.light, html.light body { background-color: #ffffff; color: #1a1a1a; }
+      html.dark, html.dark body { background-color: #0a0a1a; color: #ffffff; }
+    </style>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body data-artist-slug="<?php echo h($slug); ?>" data-artist-name="<?php echo h($nombre); ?>">
+    <div id="app" class="min-h-screen theme-transition">
+      <!-- ═══════════ Header ═══════════ -->
+      <header class="app-header sticky top-0 z-50 backdrop-blur-md border-b theme-transition">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+          <a href="./" class="flex items-center gap-3">
+            <img src="assets/img/icon-192.png" alt="Que Chilero Radio" class="w-12 h-12 rounded-full shadow-lg" />
+            <div>
+              <h2 class="text-xl font-bold font-['Poppins'] text-brand">Que Chilero Radio</h2>
+              <p class="text-xs text-subtle">Tu música, tu onda 🎶</p>
+            </div>
+          </a>
+          <button id="theme-toggle" class="theme-toggle p-2.5 rounded-full transition-all duration-300 hover:scale-110" aria-label="Cambiar tema">
+            <i id="theme-toggle-icon" class="fas fa-moon text-lg"></i>
+          </button>
+        </div>
+      </header>
+
+      <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <p class="text-sm">
+          <a href="./" class="inline-flex items-center gap-1.5 text-subtle hover:text-brand transition-colors">
+            <i class="fas fa-arrow-left text-xs"></i> Volver a la radio
+          </a>
+        </p>
+
+        <!-- ═══════════ Cabecera de la ficha ═══════════ -->
+        <section class="player-card rounded-2xl p-5 md:p-7 theme-transition">
+          <div class="flex flex-col md:flex-row items-center md:items-start gap-5">
+            <div class="ficha-portada flex-shrink-0">
+              <?php if ($ogRelativa !== null) { ?>
+              <img src="<?php echo h($ogRelativa); ?>" alt="Música de <?php echo h($nombre); ?>" class="w-32 h-32 md:w-40 md:h-40 rounded-2xl object-cover shadow-2xl"
+                   onerror="this.onerror=null;this.src='assets/img/icon-512.png';" />
+              <?php } else { ?>
+              <div class="w-32 h-32 md:w-40 md:h-40 rounded-2xl flex items-center justify-center shadow-2xl ficha-portada-vacia">
+                <i class="fas fa-music text-white text-3xl opacity-80"></i>
+              </div>
+              <?php } ?>
+            </div>
+
+            <div class="flex-1 text-center md:text-left min-w-0">
+              <p class="text-sm font-medium mb-1 text-brand-accent">
+                <i class="fas fa-record-vinyl mr-1"></i>
+                Artista en antena
+              </p>
+              <h1 class="text-2xl md:text-4xl font-bold font-['Poppins'] text-brand mb-2"><?php echo h($nombre); ?></h1>
+
+              <?php if ($generos) { ?>
+              <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">
+                <?php foreach (array_slice($generos, 0, 6) as $g) { ?>
+                <span class="text-xs px-2 py-0.5 rounded-full pill"><?php echo h($g); ?></span>
+                <?php } ?>
+              </div>
+              <?php } ?>
+
+              <p class="text-sm text-muted mb-4">
+                <?php echo $reproducciones === 1
+                    ? 'Primera y única reproducción registrada hasta ahora'
+                    : 'En antena desde el ' . h(fechaLarga($primera, $MESES)); ?>
+              </p>
+
+              <!-- Compartir en redes -->
+              <div class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">
+                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp"
+                   href="https://wa.me/?text=<?php echo rawurlencode($shareText . ' ' . $canonical); ?>"><i class="fab fa-whatsapp"></i></a>
+                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook"
+                   href="https://www.facebook.com/sharer/sharer.php?u=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-facebook"></i></a>
+                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X"
+                   href="https://twitter.com/intent/tweet?text=<?php echo rawurlencode($shareText); ?>&url=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-x-twitter"></i></a>
+                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram"
+                   href="https://t.me/share/url?url=<?php echo rawurlencode($canonical); ?>&text=<?php echo rawurlencode($shareText); ?>"><i class="fab fa-telegram"></i></a>
+                <button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>
+                <button id="share-native" type="button" class="share-btn hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══════════ Estadísticas ═══════════ -->
+        <section class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
+            <i class="fas fa-play"></i>
+            <p class="ficha-stat-num"><?php echo $reproducciones; ?></p>
+            <p class="ficha-stat-lbl"><?php echo $reproducciones === 1 ? 'reproducción' : 'reproducciones'; ?></p>
+          </div>
+          <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
+            <i class="fas fa-hourglass-half"></i>
+            <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h($tiempoTotal); ?></p>
+            <p class="ficha-stat-lbl">tiempo total en antena</p>
+          </div>
+          <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
+            <i class="fas fa-flag"></i>
+            <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h(fechaCorta($primera, $MESES)); ?></p>
+            <p class="ficha-stat-lbl">primera vez en antena</p>
+          </div>
+          <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
+            <i class="fas fa-bolt"></i>
+            <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h(fechaCorta($ultima, $MESES)); ?></p>
+            <p class="ficha-stat-lbl">última vez en antena</p>
+          </div>
+        </section>
+
+        <!-- ═══════════ Últimas canciones (cronológico) ═══════════ -->
+        <section>
+          <h3 class="text-xl font-bold font-['Poppins'] mb-1 flex items-center gap-2 text-brand">
+            <i class="fas fa-history"></i>
+            Sus últimas canciones
+          </h3>
+          <p class="text-sm text-faint mb-4">
+            Últimas <?php echo count($pases); ?> de <?php echo $reproducciones; ?>
+            <?php echo $reproducciones === 1 ? 'reproducción registrada' : 'reproducciones registradas'; ?>
+            en orden cronológico. Los votos son personales: cada oyente ve solo el suyo.
+          </p>
+
+          <?php if ($pases) { ?>
+          <div class="list-card rounded-2xl overflow-hidden border theme-transition">
+            <div id="ficha-pases" class="divide-y divide-gray-200/50">
+              <?php foreach ($pases as $pase) { ?>
+              <div class="flex items-center gap-3 md:gap-4 p-3 md:p-4">
+                <div class="flex-shrink-0 w-14 md:w-20 text-center">
+                  <p class="text-sm font-mono text-faint leading-tight"><?php echo h(date('H:i', (int)$pase['ts'])); ?></p>
+                  <p class="text-[11px] text-faint leading-tight"><?php echo h(fechaCorta((int)$pase['ts'], $MESES)); ?></p>
+                </div>
+                <div class="flex-1 min-w-0">
+                  <p class="font-medium truncate"><?php echo h($pase['titulo']); ?></p>
+                  <?php if ((string)$pase['album'] !== '') { ?>
+                  <p class="text-xs truncate text-subtle"><i class="fas fa-compact-disc mr-1 text-[10px]"></i><?php echo h($pase['album']); ?></p>
+                  <?php } ?>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                  <?php if ((string)$pase['genero'] !== '') { ?>
+                  <span class="text-xs px-2 py-0.5 rounded-full hidden md:inline-block pill-soft"><?php echo h($pase['genero']); ?></span>
+                  <?php } ?>
+                  <?php if ((int)$pase['duracion'] > 0) { ?>
+                  <span class="text-xs px-2 py-0.5 rounded-full hidden md:inline pill-soft"><i class="fas fa-clock mr-1 text-[10px]"></i><?php echo h(date('i:s', (int)$pase['duracion'])); ?></span>
+                  <?php } ?>
+                  <button type="button" data-vote="like" data-title="<?php echo h($pase['titulo']); ?>" data-itemid="<?php echo h($pase['itemid']); ?>"
+                          class="vote-btn vote-btn-inactive px-2 py-1 text-xs" aria-label="Me gusta">
+                    <i class="far fa-thumbs-up"></i>
+                  </button>
+                  <button type="button" data-vote="dislike" data-title="<?php echo h($pase['titulo']); ?>" data-itemid="<?php echo h($pase['itemid']); ?>"
+                          class="vote-btn vote-btn-inactive px-2 py-1 text-xs" aria-label="No me gusta">
+                    <i class="far fa-thumbs-down"></i>
+                  </button>
+                </div>
+              </div>
+              <?php } ?>
+            </div>
+          </div>
+          <?php } else { ?>
+          <div class="list-card rounded-2xl p-8 text-center text-faint theme-transition">
+            <i class="fas fa-history text-3xl mb-2"></i>
+            <p>Aún no hay pases detallados para este artista.</p>
+          </div>
+          <?php } ?>
+        </section>
+      </main>
+
+      <!-- ═══════════ Footer ═══════════ -->
+      <footer class="app-footer mt-8 border-t theme-transition">
+        <div class="max-w-7xl mx-auto px-4 py-6">
+          <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <img src="assets/img/icon-192.png" alt="Que Chilero Radio" class="w-8 h-8 rounded-full" />
+              <span class="font-semibold font-['Poppins'] text-brand">Que Chilero Radio</span>
+            </div>
+            <p class="text-sm text-faint">
+              Tu música, tu onda 🎶
+            </p>
+            <p class="text-sm text-faint">
+              © <span id="footer-year"></span> Que Chilero Radio.
+            </p>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script src="assets/js/ficha.js" defer></script>
+    <script defer src="https://stats.blogsdeguatemala.com/script.js" data-website-id="b844201b-c1e8-4e88-9b67-20a6109583ce"></script>
+  </body>
+</html>
