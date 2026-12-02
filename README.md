@@ -362,6 +362,7 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 ### Datos y privacidad
 
 - La base de datos vive en `api/data/stats.db` (carpeta protegida, sin acceso web directo). Tablas: `artistas` (una por artista) y `pases` (una fila por emisión real). **La escribe solo el cron** (escritor único, v0.1.9.1): si el archivo no existe todavía, la web no intenta crearlo — lo crea el cron en su siguiente pasada.
+- **Subida manual (kit pre-creado)**: si quieres la BD funcionando sin esperar al primer pase del cron, sube a mano una `stats.db` pre-creada — vacía, con el esquema exacto generado por el propio `stats-lib.php` — a `api/data/` (archivo **664**, carpeta **775**): al existir ya el archivo con dueño correcto, nadie tiene que crear nada en runtime; el cron solo la escribe y la web solo la lee. La BD **nunca viaja en el ZIP** de releases (así una re-extracción jamás pisa una BD con datos): se entrega como kit aparte
 - Las imágenes de fichas son públicas en `api/artist-img/{clave}.jpg` (una por artista, sin GC: no crecen con el número de pases).
 - Si la base de datos no está disponible, **la radio sigue funcionando igual**: el fallo de fichas es silencioso y el cron lo reporta como `Fichas: ERROR` en `--verbose` (incluida la reconciliación).
 - `sitemap.php` responde **XML válido SIEMPRE**, incluso sin base de datos (rama 503 con `urlset` raíz y `Retry-After`): los navegadores ya no muestran «Start tag expected, '<' not found».
@@ -430,6 +431,7 @@ Detalles a tener en cuenta:
 ### Las fichas no se crean (el cron dice «Fichas: ERROR»)
 - **Diagnóstico primero**: `php api/maintenance.php stats:check` — informe de solo lectura con todo lo que importa: extensión `pdo_sqlite` disponible, rutas, permisos de la carpeta, tamaño de la BD y conteos de artistas/pases
 - **v0.1.9.1**: la BD la crea y la escribe SOLO el cron (CLI del hosting, dueño de los archivos). Si el cron corre cada minuto, la base nace sola en el primer pase: la web ya no intenta crearla y por tanto ya NO depende de los permisos de `www-data` (el problema recurrente de este hosting queda eliminado de raíz)
+- **¿El cron aún no corre y quieres la BD ya?** Sube manualmente el kit `stats.db` pre-creada (vacía, esquema exacto) a `api/data/` con permisos **664** (carpeta `api/data` en **775**): con el archivo ya presente y con dueño correcto, ni la web ni el cron necesitan crear nada — el cron empieza a acumular pases al instante y la reconciliación recupera los del historial visible. ⚠️ Si ya existiera una `stats.db` con datos, NO la sobrescribas: el kit está vacío y es solo para el primer arranque
 - Si `stats:check` dice «PDO SQLite disponible: NO»: pide al hosting activar `pdo_sqlite` para la versión **CLI** de PHP (el `php -m` del cron puede diferir del de la web)
 - Si el historial avanza pero la BD no, fuerza una recuperación: `php api/maintenance.php stats:reconciliar` (registra los pases del historial visible que falten, sin duplicar)
 - Para **empezar de cero** en cualquier momento: `php api/maintenance.php stats:reiniciar --force` (borra la base y las og:images; las fichas renacen con la próxima reproducción)

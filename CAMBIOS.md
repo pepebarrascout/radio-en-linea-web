@@ -1,6 +1,6 @@
 # Registro de correcciones — Que Chilero Radio
 
-Fecha: 2026-09-14 (actualizado 2026-09-15) · Proyecto: Que Chilero Radio
+Fecha: 2026-09-14 (actualizado 2026-12-02) · Proyecto: Que Chilero Radio
 
 ## 🎯 Problema principal (reportado)
 
@@ -642,3 +642,30 @@ Fecha: 2026-09-15
 - **`test-fase10.sh` ampliada: 88/88** — nuevas pruebas: la web NO crea ficha ni toca la BD (escritor único), la reconciliación registra el pase del navegador y crea su ficha, la reconciliación repetida no duplica, `stats:check` corre y reporta, sitemap sin BD es XML parseable (el caso exacto del error reportado), y la reconciliación con BD rota falla en silencio sin romper el historial. Todo lo previo (nacimiento, idempotencia, acumulación, og:image, ficha 200/304/404, votos, slugs, sitemap 304, robots) sigue en verde.
 - Suites previas en verde: `test-tabs-mini.js` **69/69**, `test-umami-events.js` **29/29**, `test-history-lib.php` **16/16**.
 - `php -l` limpio en los 7 PHP tocados; `node --check` limpio en los 3 JS.
+
+---
+
+# v0.1.9.1 (añadido) — Kit de BD pre-creada para subida manual
+
+## 🐞 Problema persistente en producción
+
+> «La base de datos no se creó. Recuerdo que en otras ocasiones subimos los archivos manualmente. ¿Se puede hacer lo mismo ahora?»
+
+El escritor único dejó el nacimiento de `stats.db` en manos del **cron**: si aún no está programado en cPanel (o no ha corrido su primer pase), la BD no nace, y sin BD no hay fichas → los nombres de la pestaña Música siguen sin enlace y el sitemap sigue en su rama 503.
+
+## ✅ Solución: subir la BD ya creada (la vía que el administrador recordaba)
+
+| Pieza | Detalle |
+|---|---|
+| `stats.db` pre-creada (NUEVO kit) | Vacía, con el esquema EXACTO del proyecto (tablas `artistas` y `pases`, índice `ix_pases_artista_ts`, journal DELETE, 0 filas). Generada por CLI **con el propio `api/stats-lib.php`** (`scripts/init-stats-db.php`), así que es idéntica a la que crearía el cron |
+| Instalación | Subir a `public_html/api/data/stats.db` vía cPanel → permisos **664** (carpeta `api/data` en **775**): el kit de permisos del hosting de siempre, ahora aplicado a mano una sola vez |
+| Por qué resuelve de raíz | Con el archivo YA existente y con dueño correcto, NADIE tiene que crear nada en runtime: la web (www-data) solo lo lee (bit «otros: lectura» del 664) y el cron solo lo escribe (es el dueño). La creación dinámica — la única parte que dependía de permisos — desaparece del circuito |
+| Compatibilidad con el escritor único | Total: el cron no «adopta» ni repara nada, simplemente escribe en un archivo suyo; la reconciliación de cada pasada recupera los pases del historial visible (15 filas) y de ahí en adelante la BD acumula todo |
+| Nunca viaja en el ZIP | `make-release-zip.sh` sigue EXCLUYENDO `stats.db` (la verificación dura falla si aparece): una re-extracción del ZIP jamás pisará una BD con datos reales. El kit se entrega aparte (`stats.db` + `LEEME-stats-db.txt`) |
+| Documentación | README: nuevo bullet en «Datos y privacidad» y en el troubleshooting «Las fichas no se crean» (cuándo usar el kit y el aviso de NO sobrescribir una BD con datos). Recordatorio del cron (imprescindible en v0.1.9.1 para que la BD acumule pases) |
+
+## 🧪 Verificación
+
+- Generación validada: tablas presentes, 0 filas en `artistas` y `pases`, índice creado, `journal_mode = delete`, archivo de 28 672 bytes en permisos 664.
+- **Simulación de la web lectora**: con el archivo en permisos 444 (sin escritura para nadie), `qcrStatsDb(false)` lo abre y lee tablas/conteos sin error — exactamente el escenario de producción (www-data solo lee). Luego se restauran los 664.
+- Tras subir el kit: `php api/maintenance.php stats:check` debe listar la ruta con conteos en 0; el siguiente pase del cron ya acumula pases y nacen fichas (con enlace clicable en Música y entrada al sitemap).
