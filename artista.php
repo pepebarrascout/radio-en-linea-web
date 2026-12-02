@@ -251,8 +251,8 @@ $jsonld = json_encode([
 
       <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
         <p class="text-sm">
-          <a href="./" class="inline-flex items-center gap-1.5 text-subtle hover:text-brand transition-colors">
-            <i class="fas fa-arrow-left text-xs"></i> Volver a la radio
+          <a href="./" class="app-tab app-tab-ficha">
+            <i class="fas fa-arrow-left"></i><span>Volver a la radio</span>
           </a>
         </p>
 
@@ -290,20 +290,6 @@ $jsonld = json_encode([
                     ? 'Primera y única reproducción registrada hasta ahora'
                     : 'En antena desde el ' . h(fechaLarga($primera, $MESES)); ?>
               </p>
-
-              <!-- Compartir en redes -->
-              <div class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">
-                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp"
-                   href="https://wa.me/?text=<?php echo rawurlencode($shareText . ' ' . $canonical); ?>"><i class="fab fa-whatsapp"></i></a>
-                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook"
-                   href="https://www.facebook.com/sharer/sharer.php?u=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-facebook"></i></a>
-                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X"
-                   href="https://twitter.com/intent/tweet?text=<?php echo rawurlencode($shareText); ?>&url=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-x-twitter"></i></a>
-                <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram"
-                   href="https://t.me/share/url?url=<?php echo rawurlencode($canonical); ?>&text=<?php echo rawurlencode($shareText); ?>"><i class="fab fa-telegram"></i></a>
-                <button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>
-                <button id="share-native" type="button" class="share-btn hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
-              </div>
             </div>
           </div>
         </section>
@@ -330,6 +316,24 @@ $jsonld = json_encode([
             <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h(fechaCorta($ultima, $MESES)); ?></p>
             <p class="ficha-stat-lbl">última vez en antena</p>
           </div>
+        </section>
+
+        <!-- ═══════════ Compartir en redes ═══════════
+             v0.1.10: sección PROPIA debajo de las estadísticas y
+             encima del cronológico (pedido del administrador) —
+             así los botones no se pierden dentro de la cabecera
+             ni en escritorio ni en móvil. -->
+        <section class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">
+          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp"
+             href="https://wa.me/?text=<?php echo rawurlencode($shareText . ' ' . $canonical); ?>"><i class="fab fa-whatsapp"></i></a>
+          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook"
+             href="https://www.facebook.com/sharer/sharer.php?u=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-facebook"></i></a>
+          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X"
+             href="https://twitter.com/intent/tweet?text=<?php echo rawurlencode($shareText); ?>&url=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-x-twitter"></i></a>
+          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram"
+             href="https://t.me/share/url?url=<?php echo rawurlencode($canonical); ?>&text=<?php echo rawurlencode($shareText); ?>"><i class="fab fa-telegram"></i></a>
+          <button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>
+          <button id="share-native" type="button" class="share-btn hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
         </section>
 
         <!-- ═══════════ Últimas canciones (cronológico) ═══════════ -->

@@ -157,9 +157,15 @@
   // poder enlazar/compartir una sección concreta.
   var TABS = ['reproductor', 'canciones', 'programacion'];
 
-  /** Activa una pestaña (panel visible + botón marcado + mini). */
+  /** Activa una pestaña (panel visible + botón marcado + mini).
+   *  v0.1.10: si hay una ficha abierta, se cierra primero (una
+   *  pestaña SIEMPRE gana a la ficha — enlaces, popstate, etc.). */
   function setTab(name, opts) {
     opts = opts || {};
+    if (state.fichaSlug) {
+      cerrarFicha(name, { fromHash: true });
+      return;
+    }
     if (TABS.indexOf(name) < 0) name = 'reproductor';
     var changed = state.activeTab !== name;
     state.activeTab = name;
@@ -200,11 +206,13 @@
 
   /** El mini-reproductor se muestra en TODAS las pestañas menos
    *  en Reproductor (allí el reproductor grande ya está a la
-   *  vista — dos controles para lo mismo serían confusos). */
+   *  vista — dos controles para lo mismo serían confusos).
+   *  v0.1.10: también durante la vista de ficha (el reproductor
+   *  grande está oculto y la radio sigue sonando). */
   function updateMiniVisibility() {
     var mini = $('mini-player');
     if (!mini) return;
-    var show = state.activeTab !== 'reproductor';
+    var show = state.activeTab !== 'reproductor' || !!state.fichaSlug;
     mini.classList.toggle('hidden', !show);
     // Colchón inferior para que la barra no tape el footer
     var app = $('app');
@@ -224,6 +232,9 @@
     artworkKey: '',
     artworkSrc: '',
     activeTab: 'reproductor',   // v0.1.8: pestaña interna activa
+    returnTab: 'reproductor',   // v0.1.10: pestaña de origen al abrir una ficha
+    fichaSlug: '',              // v0.1.10: slug de la ficha abierta ('' = cerrada)
+    fichaCache: {},             // v0.1.10: slug → { at, data } (evita re-fetch)
   };
 
   // Votos: SOLO el estado del visitante (los conteos NO son públicos)
@@ -330,13 +341,20 @@
     } catch (e) { /* privado */ }
   }
 
+  /** Repinta TODOS los votos visibles (reproductor + Música +
+   *  ficha interna). Cada vista se repinta de su propia fuente. */
+  function repaintVotos() {
+    renderPlayerVotes();
+    renderHistory();
+    renderFichaPases();
+  }
+
   function loadVotes() {
     return fetch(VOTES_API_URL, { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('votes HTTP ' + r.status); return r.json(); })
       .then(function (data) {
         ingestMyVotes(data);   // ← fuente de verdad: mi cookie en el servidor
-        renderPlayerVotes();
-        renderHistory();
+        repaintVotos();
       })
       .catch(function (err) { console.error('Error cargando votos:', err); });
   }
@@ -351,8 +369,7 @@
     if (action === 'remove') delete votes.myVoteByPair[pair];
     else votes.myVoteByPair[pair] = action;
     markVoteLocal(pair, action === 'remove' ? null : action);
-    renderPlayerVotes();
-    renderHistory();
+    repaintVotos();
 
     fetch(VOTES_API_URL, {
       method: 'POST',
@@ -372,8 +389,7 @@
         if (mv === 'like' || mv === 'dislike') votes.myVoteByPair[pair] = mv;
         else delete votes.myVoteByPair[pair];
         markVoteLocal(pair, mv);   // confirmado por el servidor
-        renderPlayerVotes();
-        renderHistory();
+        repaintVotos();
       })
       .catch(function (err) {
         console.error('Error votando:', err);
@@ -381,8 +397,7 @@
         if (prev) votes.myVoteByPair[pair] = prev;
         else delete votes.myVoteByPair[pair];
         markVoteLocal(pair, prev);
-        renderPlayerVotes();
-        renderHistory();
+        repaintVotos();
       });
   }
 
@@ -1070,6 +1085,335 @@
   }
 
   // ── Eventos globales ───────────────────────────────────────
+  // ════════════════════════════════════════════════════════════
+  // ── v0.1.10 — Ficha de artista como VISTA INTERNA del SPA ────
+  // El mismo criterio de las pestañas: tocar un artista de la
+  // pestaña Música muestra su ficha AQUÍ, sin navegar — el
+  // <audio> está fuera de los paneles y la radio JAMÁS se corta.
+  // Datos: api/artista-data.php (lectura pura, escritor único).
+  // artista.php sigue siendo la página directa para SEO, redes
+  // sociales y navegadores sin JS (los enlaces mantienen su href).
+  // ════════════════════════════════════════════════════════════
+  var FICHA_API_URL = './api/artista-data.php?a=';
+  var FICHA_CACHE_MS = 5 * 60 * 1000;   // refresca la ficha si pasaron >5 min
+  var FICHA_FETCHING = {};              // peticiones en vuelo por slug
+  var FICHA_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  var FICHA_MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+  function parseFichaHash() {
+    var m = (location.hash || '').match(/^#artista=([a-z0-9-]{1,100})$/i);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  /** Tiempo total legible (espejo de segundosLegibles() en artista.php). */
+  function segLegibles(s) {
+    s = parseInt(s, 10) || 0;
+    if (s <= 0) return '\u2014';
+    var dias = Math.floor(s / 86400), horas = Math.floor((s % 86400) / 3600),
+        min = Math.floor((s % 3600) / 60), partes = [];
+    if (dias > 0) partes.push(dias + (dias === 1 ? ' día' : ' días'));
+    if (horas > 0) partes.push(horas + (horas === 1 ? ' hora' : ' horas'));
+    if (min > 0) partes.push(min + (min === 1 ? ' minuto' : ' minutos'));
+    if (!partes.length) return 'menos de un minuto';
+    if (partes.length === 1) return partes[0];
+    return partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1];
+  }
+
+  function fechaCortaFicha(ts) {
+    var d = new Date(ts * 1000);
+    return d.getDate() + ' ' + FICHA_MESES[d.getMonth()] +
+      (d.getFullYear() !== new Date().getFullYear() ? ' ' + String(d.getFullYear()).slice(-2) : '');
+  }
+
+  function fechaLargaFicha(ts) {
+    var d = new Date(ts * 1000);
+    return d.getDate() + ' de ' + FICHA_MESES_LARGOS[d.getMonth()] + ' de ' + d.getFullYear();
+  }
+
+  /** Duración "i:s" (misma forma que la ficha directa). */
+  function duracionFicha(sec) {
+    sec = parseInt(sec, 10) || 0;
+    if (sec <= 0) return '';
+    var m = Math.floor(sec / 60), s2 = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s2 < 10 ? '0' : '') + s2;
+  }
+
+  /** Filas cronológicas de pases (con votos propios). Reutiliza el
+   *  MISMO sistema de votos de la radio (voteButtonsHtml + cookies). */
+  function filasPasesHtml(f) {
+    return (f.pases || []).map(function (p) {
+      var d = new Date(p.ts * 1000);
+      var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      var pills = '';
+      if (p.genero) {
+        pills += '<span class="text-xs px-2 py-0.5 rounded-full hidden md:inline-block pill-soft">' + esc(p.genero) + '</span>';
+      }
+      if (p.duracion > 0) {
+        pills += '<span class="text-xs px-2 py-0.5 rounded-full hidden md:inline pill-soft"><i class="fas fa-clock mr-1 text-[10px]"></i>' + duracionFicha(p.duracion) + '</span>';
+      }
+      var album = p.album
+        ? '<p class="text-xs truncate text-subtle"><i class="fas fa-compact-disc mr-1 text-[10px]"></i>' + esc(p.album) + '</p>'
+        : '';
+      return '' +
+        '<div class="flex items-center gap-3 md:gap-4 p-3 md:p-4">' +
+        '<div class="flex-shrink-0 w-14 md:w-20 text-center">' +
+        '<p class="text-sm font-mono text-faint leading-tight">' + hhmm + '</p>' +
+        '<p class="text-[11px] text-faint leading-tight">' + fechaCortaFicha(p.ts) + '</p>' +
+        '</div>' +
+        '<div class="flex-1 min-w-0">' +
+        '<p class="font-medium truncate">' + esc(p.titulo) + '</p>' +
+        album +
+        '</div>' +
+        '<div class="flex items-center gap-2 flex-shrink-0">' + pills +
+        voteButtonsHtml(f.nombre, p.titulo, p.itemid, 'xs') +
+        '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function fichaPasesSeccionHtml(f) {
+    var n = (f.pases || []).length;
+    return '' +
+      '<section>' +
+      '<h3 class="text-xl font-bold font-[\u0027Poppins\u0027] mb-1 flex items-center gap-2 text-brand"><i class="fas fa-history"></i>Sus últimas canciones</h3>' +
+      '<p class="text-sm text-faint mb-4">Últimas ' + n + ' de ' + f.reproducciones +
+      ' ' + (f.reproducciones === 1 ? 'reproducción registrada' : 'reproducciones registradas') +
+      ' en orden cronológico. Los votos son personales: cada oyente ve solo el suyo.</p>' +
+      (n
+        ? '<div class="list-card rounded-2xl overflow-hidden border theme-transition"><div id="ficha-pases" class="divide-y divide-gray-200/50">' + filasPasesHtml(f) + '</div></div>'
+        : '<div class="list-card rounded-2xl p-8 text-center text-faint theme-transition"><i class="fas fa-history text-3xl mb-2"></i><p>Aún no hay pases detallados para este artista.</p></div>') +
+      '</section>';
+  }
+
+  /** Botones de compartir (los mismos de la ficha directa), con la
+   *  URL CANÓNICA de artista.php — compartir sigue entregando la
+   *  página SEO aunque la vista sea interna. */
+  function fichaShareHtml(f) {
+    var text = 'Escucha a ' + f.nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
+    var u = encodeURIComponent(f.url);
+    var t = encodeURIComponent(text);
+    return '' +
+      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp" href="https://wa.me/?text=' + t + '%20' + u + '"><i class="fab fa-whatsapp"></i></a>' +
+      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook" href="https://www.facebook.com/sharer/sharer.php?u=' + u + '"><i class="fab fa-facebook"></i></a>' +
+      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X" href="https://twitter.com/intent/tweet?text=' + t + '&url=' + u + '"><i class="fab fa-x-twitter"></i></a>' +
+      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram" href="https://t.me/share/url?url=' + u + '&text=' + t + '"><i class="fab fa-telegram"></i></a>' +
+      '<button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>' +
+      '<button id="share-native" type="button" class="share-btn' + (navigator.share ? '' : ' hidden') + '" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>';
+  }
+
+  function initFichaShare(f) {
+    var copy = $('share-copy');
+    if (copy) {
+      copy.addEventListener('click', function () {
+        var done = function () {
+          copy.innerHTML = '<i class="fas fa-check"></i>';
+          setTimeout(function () { copy.innerHTML = '<i class="far fa-copy"></i>'; }, 1500);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(f.url).then(done).catch(function () { /* sin severidad */ });
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = f.url;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); done(); } catch (e) { /* sin severidad */ }
+          document.body.removeChild(ta);
+        }
+      });
+    }
+    var native = $('share-native');
+    if (native && navigator.share) {
+      native.classList.remove('hidden');
+      native.addEventListener('click', function () {
+        navigator.share({
+          title: f.nombre + ' \u2014 Que Chilero Radio',
+          text: 'Escucha a ' + f.nombre + ' en Que Chilero Radio',
+          url: f.url,
+        }).catch(function () { /* el usuario canceló: normal */ });
+      });
+    }
+  }
+
+  /** Repinta SOLO las filas de pases (votos actualizados) sin
+   *  tocar cabecera/estadísticas/compartir de la ficha abierta. */
+  function renderFichaPases() {
+    if (!state.fichaSlug) return;
+    var cached = state.fichaCache[state.fichaSlug];
+    var box = $('ficha-pases');
+    if (!cached || !box) return;
+    box.innerHTML = filasPasesHtml(cached.data.ficha);
+  }
+
+  /** Pinta la ficha y registra SU visita (un único punto de evento,
+   *  tanto si vino de caché como de la red). La API entrega los
+   *  pases en el nivel superior del JSON: se fusionan en la ficha
+   *  antes de pintar (la mutación queda viva en la caché de estado,
+   *  así renderFichaPases repinta con el mismo origen). */
+  function abrirFichaRenderizada(slug, f, pases) {
+    if (Array.isArray(pases)) f.pases = pases;
+    else if (!Array.isArray(f.pases)) f.pases = [];
+    renderFicha(f);
+    trackEvent('ficha-visitada', { artista: slug });
+  }
+
+  function renderFicha(f) {
+    var root = $('ficha-root');
+    if (!root) return;
+
+    var genHtml = (f.generos || []).length
+      ? '<div class="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">' +
+        f.generos.map(function (g) {
+          return '<span class="text-xs px-2 py-0.5 rounded-full pill">' + esc(g) + '</span>';
+        }).join('') +
+        '</div>'
+      : '';
+
+    var imagen = f.imagen
+      ? '<img src="' + esc(f.imagen) + '" alt="Música de ' + esc(f.nombre) + '" class="w-32 h-32 md:w-40 md:h-40 rounded-2xl object-cover shadow-2xl" onerror="this.onerror=null;this.src=\'assets/img/icon-512.png\';">'
+      : '<div class="w-32 h-32 md:w-40 md:h-40 rounded-2xl flex items-center justify-center shadow-2xl ficha-portada-vacia"><i class="fas fa-music text-white text-3xl opacity-80"></i></div>';
+
+    var primeraTxt = f.reproducciones === 1
+      ? 'Primera y única reproducción registrada hasta ahora'
+      : 'En antena desde el ' + fechaLargaFicha(f.primera);
+
+    root.innerHTML = '' +
+      '<section class="player-card rounded-2xl p-5 md:p-7 theme-transition">' +
+      '<div class="flex flex-col md:flex-row items-center md:items-start gap-5">' +
+      '<div class="ficha-portada flex-shrink-0">' + imagen + '</div>' +
+      '<div class="flex-1 text-center md:text-left min-w-0">' +
+      '<p class="text-sm font-medium mb-1 text-brand-accent"><i class="fas fa-record-vinyl mr-1"></i>Artista en antena</p>' +
+      '<h1 class="text-2xl md:text-4xl font-bold font-[\u0027Poppins\u0027] text-brand mb-2">' + esc(f.nombre) + '</h1>' +
+      genHtml +
+      '<p class="text-sm text-muted mb-4">' + primeraTxt + '</p>' +
+      '</div></div></section>' +
+
+      '<section class="grid grid-cols-2 md:grid-cols-4 gap-3">' +
+      '<div class="ficha-stat rounded-2xl p-4 text-center theme-transition"><i class="fas fa-play"></i><p class="ficha-stat-num">' + f.reproducciones + '</p><p class="ficha-stat-lbl">' + (f.reproducciones === 1 ? 'reproducción' : 'reproducciones') + '</p></div>' +
+      '<div class="ficha-stat rounded-2xl p-4 text-center theme-transition"><i class="fas fa-hourglass-half"></i><p class="ficha-stat-num ficha-stat-num-sm">' + esc(segLegibles(f.segundos)) + '</p><p class="ficha-stat-lbl">tiempo total en antena</p></div>' +
+      '<div class="ficha-stat rounded-2xl p-4 text-center theme-transition"><i class="fas fa-flag"></i><p class="ficha-stat-num ficha-stat-num-sm">' + fechaCortaFicha(f.primera) + '</p><p class="ficha-stat-lbl">primera vez en antena</p></div>' +
+      '<div class="ficha-stat rounded-2xl p-4 text-center theme-transition"><i class="fas fa-bolt"></i><p class="ficha-stat-num ficha-stat-num-sm">' + fechaCortaFicha(f.ultima) + '</p><p class="ficha-stat-lbl">última vez en antena</p></div>' +
+      '</section>' +
+
+      // v0.1.10: compartir DEBAJO de las estadísticas y ARRIBA de
+      // «Sus últimas canciones» (pedido del administrador)
+      '<section class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">' +
+      fichaShareHtml(f) +
+      '</section>' +
+
+      fichaPasesSeccionHtml(f);
+
+    initFichaShare(f);
+  }
+
+  /** Muestra/oculta la vista de ficha: alterna el panel, la barra
+   *  de pestañas y los paneles de las pestañas (el audio no se toca). */
+  function showFichaPanel(show) {
+    var panel = $('panel-ficha');
+    var nav = $('app-tabs');
+    if (panel) panel.classList.toggle('hidden', !show);
+    if (nav) nav.classList.toggle('hidden', show);
+    if (show) {
+      TABS.forEach(function (tab) {
+        var p = $('panel-' + tab);
+        if (p) p.classList.add('hidden');
+      });
+    }
+  }
+
+  /** Abre la ficha de un artista DENTRO de la página (sin navegar). */
+  function openFicha(slug, opts) {
+    opts = opts || {};
+    slug = String(slug || '').toLowerCase();
+    if (!/^[a-z0-9-]{1,100}$/.test(slug)) return;
+    if (state.fichaSlug === slug) return;   // ya está abierta
+
+    if (!state.fichaSlug) {
+      state.returnTab = state.activeTab;    // recordar de dónde venimos
+    }
+    state.fichaSlug = slug;
+
+    showFichaPanel(true);
+    updateMiniVisibility();
+    try { window.scrollTo(0, 0); } catch (e) { /* navegador viejo */ }
+
+    // Deep-link: #artista=slug (Back del navegador regresa con popstate)
+    if (!opts.fromHash) {
+      try { window.history.pushState(null, '', '#artista=' + slug); } catch (e) { /* sin history API */ }
+    }
+
+    var cached = state.fichaCache[slug];
+    if (cached && (Date.now() - cached.at) < FICHA_CACHE_MS) {
+      abrirFichaRenderizada(slug, cached.data.ficha);
+      return;
+    }
+
+    var root = $('ficha-root');
+    if (root && !root.innerHTML) {
+      root.innerHTML = '<div class="player-card rounded-2xl p-8 text-center theme-transition"><div class="spinner w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mx-auto"></div><p class="text-subtle mt-3">Cargando ficha...</p></div>';
+    }
+
+    if (FICHA_FETCHING[slug]) return;
+    FICHA_FETCHING[slug] = true;
+    fetch(FICHA_API_URL + encodeURIComponent(slug), { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) throw new Error('ficha_no_encontrada');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        if (!data || !data.ok || !data.ficha) throw new Error('ficha_invalida');
+        state.fichaCache[slug] = { at: Date.now(), data: data };
+        abrirFichaRenderizada(slug, data.ficha, data.pases);
+      })
+      .catch(function (err) {
+        if (state.fichaSlug !== slug) return;   // el oyente ya abrió otra ficha
+        var root2 = $('ficha-root');
+        if (root2) {
+          root2.innerHTML = '<div class="player-card rounded-2xl p-8 text-center theme-transition"><i class="fas fa-user-slash text-3xl text-faint mb-3"></i><p class="font-semibold text-brand mb-1">' +
+            (err && err.message === 'ficha_no_encontrada' ? 'Esta ficha todavía no existe' : 'No se pudo cargar la ficha') +
+            '</p><p class="text-sm text-faint">Las fichas nacen en cuanto el artista suena en la radio. Revisa el enlace o inténtalo más tarde.</p></div>';
+        }
+      })
+      .then(function () { delete FICHA_FETCHING[slug]; });
+  }
+
+  /** Cierra la ficha y vuelve a la pestaña de origen (el audio
+   *  nunca se detuvo: solo se alternaron clases de visibilidad). */
+  function cerrarFicha(targetTab, opts) {
+    opts = opts || {};
+    if (!state.fichaSlug) return;
+    state.fichaSlug = '';
+    showFichaPanel(false);
+    setTab(targetTab || state.returnTab || 'reproductor', {
+      silent: true,
+      fromHash: !!opts.fromHash,
+    });
+    // El hash #artista=... se limpia aquí SIEMPRE (si vino de un
+    // popstate la URL ya es la correcta y replaceState es un no-op;
+    // si fue el botón, el hash se quita para que una recarga no
+    // vuelva a abrir la ficha).
+    try {
+      var t = state.activeTab;
+      window.history.replaceState(null, '', t === 'reproductor' ? location.pathname + location.search : '#' + t);
+    } catch (e) { /* navegador sin replaceState */ }
+    try { window.scrollTo(0, 0); } catch (e) { /* navegador viejo */ }
+  }
+
+  /** Atrás/adelante del navegador: re-sincronizar la vista con el hash. */
+  function syncVistaDesdeHash() {
+    var slug = parseFichaHash();
+    if (slug) {
+      if (state.fichaSlug !== slug) openFicha(slug, { fromHash: true });
+      return;
+    }
+    if (state.fichaSlug) {
+      cerrarFicha((location.hash || '').replace(/^#/, '') || state.returnTab, { fromHash: true });
+    }
+  }
+
   function bindEvents() {
     // Tema
     var themeBtn = $('theme-toggle');
@@ -1101,6 +1445,33 @@
         setTab(btn.getAttribute('data-tab'));
       });
     }
+
+    // v0.1.10: ficha interna — interceptar los enlaces a fichas
+    // (filas de Música) y abrirlos AQUÍ, sin navegar. Solo el clic
+    // normal: Ctrl/⌘/shift-clic y botón central siguen abriendo
+    // artista.php en una pestaña nueva (y sin JS, el href funciona).
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var link = e.target && e.target.closest ? e.target.closest('a.ficha-link') : null;
+      if (!link) return;
+      var href = link.getAttribute('href') || '';
+      var m = href.match(/[?&]a=([a-z0-9-]{1,100})/i);
+      if (!m) return;
+      e.preventDefault();
+      openFicha(m[1].toLowerCase());
+    });
+
+    // «Volver a la radio» (botón estilo pestaña dentro de la ficha)
+    var fichaBack = $('ficha-back');
+    if (fichaBack) {
+      fichaBack.addEventListener('click', function () {
+        cerrarFicha(state.returnTab || 'reproductor');
+      });
+    }
+
+    // Atrás/adelante del navegador: la vista sigue al hash
+    window.addEventListener('popstate', syncVistaDesdeHash);
 
     // Pestañas de días
     var tabs = $('day-tabs');
@@ -1142,7 +1513,10 @@
       // historial; cancion muestra qué temas mueven votos.
       trackEvent('voto', {
         valor: action,
-        origen: (btn.id && btn.id.indexOf('player-vote') === 0) ? 'reproductor' : 'historial',
+        // v0.1.10: la ficha interna (ficha-root) separa su origen:
+        // reproductor / ficha / historial (filas de Música)
+        origen: (btn.id && btn.id.indexOf('player-vote') === 0) ? 'reproductor'
+              : (btn.closest ? (btn.closest('#ficha-root') ? 'ficha' : 'historial') : 'historial'),
         cancion: String(artist + ' - ' + title).slice(0, 100),
       });
     });
@@ -1753,6 +2127,13 @@
     try {
       setTab((location.hash || '').replace(/^#/, ''), { silent: true, fromHash: true });
     } catch (e) { /* el hash manda solo si el DOM ya está listo */ }
+
+    // v0.1.10: si el hash pide una ficha (#artista=slug), abrirla
+    // al cargar — el deep-link funciona igual que las pestañas.
+    try {
+      var fichaInicial = parseFichaHash();
+      if (fichaInicial) openFicha(fichaInicial, { fromHash: true });
+    } catch (e) { /* la ficha manda solo si el DOM ya está listo */ }
 
     renderDayTabs();
     renderSchedule();

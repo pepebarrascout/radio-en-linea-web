@@ -324,6 +324,13 @@ audio::-webkit-media-controls-panel {
 .dark .share-btn { background-color: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .dark .share-btn:hover { background-image: linear-gradient(to bottom right, #000080, #0000b3); }
 
+/* ── v0.1.10 — «Volver a la radio» con el estilo de las pestañas ──
+   .app-tab-ficha = píldora del mismo look que .app-tab (fila de
+   pestañas) pero compacta: se usa como botón dentro de la ficha
+   interna del SPA y como enlace al pie de artista.php. */
+.app-tab-ficha { flex: 0 0 auto; padding: 0.625rem 1.25rem; background-color: rgba(0, 0, 128, 0.05); border: 1px solid oklch(92.8% .006 264.531); }
+.dark .app-tab-ficha { background-color: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.1); }
+
 .ficha-stat { background-color: oklch(98.5% .002 247.839); border: 1px solid oklch(92.8% .006 264.531); }
 .dark .ficha-stat { background-color: #0d0d2a; border-color: rgba(255, 255, 255, 0.1); }
 .ficha-stat i { font-size: 1rem; color: #000080; }

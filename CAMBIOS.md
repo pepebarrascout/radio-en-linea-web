@@ -669,3 +669,32 @@ El escritor único dejó el nacimiento de `stats.db` en manos del **cron**: si a
 - Generación validada: tablas presentes, 0 filas en `artistas` y `pases`, índice creado, `journal_mode = delete`, archivo de 28 672 bytes en permisos 664.
 - **Simulación de la web lectora**: con el archivo en permisos 444 (sin escritura para nadie), `qcrStatsDb(false)` lo abre y lee tablas/conteos sin error — exactamente el escenario de producción (www-data solo lee). Luego se restauran los 664.
 - Tras subir el kit: `php api/maintenance.php stats:check` debe listar la ruta con conteos en 0; el siguiente pase del cron ya acumula pases y nacen fichas (con enlace clicable en Música y entrada al sitemap).
+
+---
+
+# v0.1.10 — Ficha de artista DENTRO de la app + ajustes de la ficha
+
+## 🎯 Pedido del administrador
+
+> «Cuando se entra a una ficha, se deja de escuchar la radio y desaparece el mini reproductor» · «El enlace "Volver a la radio" debería tener el mismo estilo que los botones de las pestañas» · «En la versión de escritorio no aparecen los botones para compartir» · «Los botones para compartir deberían estar abajo de las estadísticas y arriba de "sus últimas canciones"» · «¿Podría usarse el mismo criterio que se usó para las pestañas, que no se pierda el reproductor y no se corte cada vez que veo una ficha?»
+
+**Causa raíz:** la ficha era una PÁGINA APARTE (navegar a `artista.php` destruía el `<audio>` — exactamente lo que las pestañas internas de v0.1.8 resolvieron para el resto del sitio).
+
+## ✅ La ficha ahora es una vista interna del SPA (mismo criterio que las pestañas)
+
+| Archivo | Cambio |
+|---|---|
+| `api/artista-data.php` (NUEVO) | **JSON de la ficha** (`?a=slug`): nombre, slug, géneros, reproducciones, segundos, primera/última, imagen (`api/artist-img`), URL canónica absoluta (derivada de la petición, sin dominios en el código) y los pases cronológicos. Lectura pura (escritor único intacto), 404 JSON para slugs desconocidos, `Cache-Control: no-store` |
+| `index.php` | **Panel interno `#panel-ficha`** (hermano de los 3 paneles de pestañas) con el botón **«Volver a la radio»** en el mismo estilo de la fila de pestañas (`.app-tab.app-tab-ficha`) y el contenedor `#ficha-root` que llena app.js |
+| `assets/js/app.js` | Al tocar un artista de Música, el clic en `a.ficha-link` se **intercepta** (solo clic normal: Ctrl/⌘/shift y botón central siguen abriendo `artista.php`); la ficha se pinta en `#panel-ficha` con las MISMAS clases del diseño. Datos desde `api/artista-data.php` con caché de sesión (5 min) y estado de carga/error. **Hash `#artista=slug`** con pushState: los botones atrás/adelante del navegador sincronizan la vista (`popstate`) y `index.php#artista=slug` abre la ficha directamente. «Volver a la radio» regresa a la pestaña de origen. `setTab` cierra la ficha si algo pide una pestaña (una pestaña SIEMPRE gana). El **mini-reproductor permanece visible** durante la ficha (el reproductor grande está oculto). Los votos de la ficha usan el MISMO sistema de la radio (botones, optimismo, anulación) con repintado unificado (`repaintVotos`) y origen Umami `ficha` en la vista interna; `ficha-visitada` se emite desde un único punto (`abrirFichaRenderizada`). Compartir: mismos botones con la URL CANÓNICA de `artista.php` (compartir sigue entregando la página SEO) + copiar + compartir nativo |
+| `artista.php` | **«Volver a la radio»** ahora es una píldora con el estilo de las pestañas (`.app-tab.app-tab-ficha`). Los botones de compartir salen de la cabecera y pasan a **sección propia: debajo de las estadísticas y encima del cronológico** (móvil centrado, escritorio a la izquierda). La página directa conserva todo su SEO (og/twitter/JSON-LD/canonical/ETag-304/sitemap) |
+| `assets/css/app.css` + `cssbuild/input.css` | `.app-tab-ficha`: píldora compacta del mismo look que `.app-tab` (fondo/borde de la fila de pestañas, hover heredado). En pantallas angostas (<420px) el icono se oculta igual que los iconos de las pestañas (regla de la Fase 1: «Reproductor» y «Programación» sin truncar) |
+| `sw.js` | `qcr-static-v14` → **`qcr-static-v15`** (app.js/app.css precacheados cambiaron) |
+| `make-release-zip.sh` | `api/artista-data.php` en el paquete + verificación dura (el build FALLA si falta) |
+| README | Fichas: vista interna, deep-link `#artista=slug`, endpoint JSON, compartir reubicado; tabla de archivos y eventos Umami actualizadas |
+
+## 🧪 Verificación (v0.1.10)
+
+- **`test-fase10.sh` ampliada: 108/108** — nuevas: panel + botón estilo pestaña en index, app.js consume `artista-data.php` e intercepta `.ficha-link`, deep-link `#artista=`, popstate, `ficha-visitada` y voto origen `ficha` desde el SPA, API JSON 200 con datos/canonical sin dominios hardcodeados/Content-Type/404 JSON, compartir ENTRE estadísticas y cronológico (por posición de bytes), cabecera sin compartir, «Volver» estilo pestaña en la directa, SW v15.
+- Suites en verde: `test-tabs-mini.js` **69/69** (actualizada a v15), `test-umami-events.js` **30/30** (8 call sites: suma `ficha-visitada` del SPA), `test-history-lib.php` **16/16**. `php -l` y `node --check` limpios.
+- **Navegador real (Playwright/headless)**: clic en artista de Música → ficha interna con hash `#artista=celine-dion`, panel visible, barra de pestañas oculta, **mini-reproductor visible**, `<audio>` intacto; compartir entre estadísticas y cronológico (offsetTop verificado); «Volver a la radio» regresa a Música y limpia el hash; voto en la ficha pinta optimista y persiste; `history.back()` cierra la ficha. Capturas escritorio/móvil claro/oscuro correctas. La página directa en producción (CSS idéntico al repo, HTML con el bloque) se verificó a ancho escritorio: los botones de compartir SÍ se renderizan — el «no aparecen» era caché del navegador o una extensión bloqueando Font Awesome; el reacomodo + SW v15 fuerzan refresco.

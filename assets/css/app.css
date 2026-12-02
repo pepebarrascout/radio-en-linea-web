@@ -159,6 +159,13 @@
 .dark .ficha-stat-lbl{color:oklch(70.7% .022 261.325)}
 .ficha-portada-vacia{background-image:linear-gradient(to bottom right,#000080,#0000b3)}
 
+/* ── v0.1.10 — «Volver a la radio» con el estilo de las pestañas ──
+   .app-tab-ficha = píldora del mismo look que .app-tab (fila de
+   pestañas) pero compacta: se usa como botón dentro de la ficha
+   interna del SPA y como enlace al pie de artista.php. */
+.app-tab-ficha{flex:0 0 auto;padding:.625rem 1.25rem;background-color:rgba(0,0,128,.05);border:1px solid oklch(92.8% .006 264.531)}
+.dark .app-tab-ficha{background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1)}
+
 /* ── v0.1.9 utilidades de ficha (solo las que la ficha usa y el
    CSS compilado no contiene; valores Tailwind estándar) ─────── */
 .gap-1\.5{gap:.375rem}
