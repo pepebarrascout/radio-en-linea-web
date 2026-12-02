@@ -11,7 +11,13 @@
  *
  *  Las fichas nacen con la primera reproducción registrada, así
  *  que el sitemap crece solo, siempre fresco y sin tareas extra:
- *  el cron ya alimenta la base de datos cada minuto.
+ *  el cron ya alimenta la base de datos cada minuto (v0.1.9.1:
+ *  escritor único + reconciliación, la web solo lee).
+ *
+ *  v0.1.9.1 — el XML SIEMPRE es válido, incluso cuando la base de
+ *  datos aún no existe (rama 503 con elemento raíz y Retry-After:
+ *  antes emitía un documento sin raíz y los navegadores mostraban
+ *  "Start tag expected, '<' not found" en la línea 3).
  *
  *  Sin dominios hardcodeados: la base se deriva de la petición
  *  (val con dominio raíz o subcarpeta). Para crawlers lleva ETag
@@ -30,10 +36,17 @@ header('Cache-Control: public, max-age=1800');
 $filas = qcrStatsFilasSitemap();
 
 if ($filas === null) {
-    // Sin base de datos disponible: señal clara para el crawler
+    // Sin base de datos disponible (todavía no nació ninguna ficha):
+    // se responde con XML VÁLIDO (elemento raíz urlset) y estado 503
+    // "reintenta más tarde". Antes se enviaba solo la declaración +
+    // un comentario SIN raíz, y los parsers devolvían el error
+    // "Start tag expected, '<' not found" — v0.1.9.1 lo corrige.
     http_response_code(503);
+    header('Retry-After: 300');
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-    echo '<!-- sitemap temporalmente no disponible -->' . "\n";
+    echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+    echo "  <!-- sitemap temporalmente no disponible: aún no hay fichas en la base de datos -->\n";
+    echo "</urlset>\n";
     exit;
 }
 
@@ -48,7 +61,9 @@ $host = (string)($_SERVER['HTTP_HOST'] ?? '');
 if ($host === '') {
     http_response_code(503);
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-    echo '<!-- sitemap solo disponible por HTTP -->' . "\n";
+    echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+    echo "  <!-- sitemap solo disponible por HTTP -->\n";
+    echo "</urlset>\n";
     exit;
 }
 $basePath = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/sitemap.php'))), '/');

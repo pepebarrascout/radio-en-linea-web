@@ -605,3 +605,40 @@ Fecha: 2026-09-15
 - Suites previas en verde: `test-tabs-mini.js` **69/69**, `test-umami-events.js` **29/29** (actualizadas a v14), `test-history-lib.php` **16/16** (ahora corre en /tmp: no toca `api/history.json` real ni la BD de fichas).
 - **Interacción real en navegador**: clic en 👍 de la ficha → botón activo + voto persistido del lado servidor; toggle de tema → oscuro + icono sol + `localStorage` guardado.
 - **Visual (navegador real)**: ficha en escritorio 1280px y móvil 390px, claro y oscuro — imagen contenida, tarjetas de estadísticas en 2×2 (móvil) y 4 columnas (escritorio), filas cronológicas con píldoras y votos, compartir centrado en móvil; index sin la imagen del estudio y con la pestaña «Música»; todas las filas de Música con flecha a su ficha; mini-reproductor y banner de instalación conviviendo.
+
+---
+
+# v0.1.9.1 — Corrección de producción: fichas clicable, BD que nace sola y sitemap válido
+
+## 🐞 Problemas reportados en producción (4)
+
+> 1. «No se puede hacer clic en ningún lado, para ver la ficha del artista»
+> 2. «No se creó la base de datos… por cuestiones de permisos y usuarios, ya lo habíamos tenido»
+> 3. Sitemap con error XML: `error on line 3 at column 1: Start tag expected, '<' not found`
+> 4. «En el zip no está el archivo artista.php» (el ZIP v0.1.9 sí lo contenía — verificado por extracción; probablemente copia vieja o extracción parcial, aun así el build ahora lo verifica en duro)
+
+**Causa raíz común:** la BD de fichas nunca nació en el hosting. Los enlaces a fichas (`artistUrl`) solo se generan cuando el artista ya tiene ficha → sin BD, **cero clics**; y la rama «sin BD» del sitemap emitía un XML **sin elemento raíz** (declaración + comentario) → exactamente el error libxml de la línea 3. El intento de crear `stats.db` lo podía hacer el propio servidor web (www-data), que en este hosting no puede crear archivos en carpetas 755 — el mismo problema de siempre, ahora sobre SQLite (y agravado por el modo WAL, que exige ficheros `-wal`/`-shm` accesibles para todos los lectores).
+
+## ✅ Solución estructural: ESCRITOR ÚNICO (la web solo lee)
+
+| Archivo | Cambio |
+|---|---|
+| `api/stats-lib.php` | **Escritor único**: `qcrStatsEscrituraPermitida()` — solo el cron (CLI) escribe fichas; la web devuelve `escritura_solo_cron` en silencio. `qcrStatsDb()` ahora distingue lector/escritor: el lector **jamás crea** la BD (si no existe, devuelve null — la creará el cron), el escritor crea carpeta (0775) + archivo (0664, kit del hosting) y fija **journal clásico DELETE** (compatibilidad total en hosting compartido; normaliza una BD que hubiera quedado en WAL). Nueva `qcrStatsReconciliarHistorial()` (registra los pases del historial visible que falten, idempotente por clave+ts, fichas nuevas incluidas) y `qcrStatsDiagnostico()` (informe de solo lectura) |
+| `api/cron-update.php` | Cada pasada corre la **reconciliación** (historial → fichas): si el cron estuvo caído y un navegador registró el pase, se recupera solo. Log `fichas_reconciliadas` y línea en `--verbose` |
+| `sitemap.php` | **XML SIEMPRE válido**: las ramas 503 (sin BD / sin host) emiten `urlset` raíz completo + `Retry-After: 300` — adiós al «Start tag expected» |
+| `api/maintenance.php` | 3 comandos nuevos: `stats:check` (diagnóstico de solo lectura: pdo_sqlite, rutas, permisos, conteos, último pase), `stats:reconciliar` (fuerza la reconciliación) y `stats:reiniciar [--force]` (empezar de cero: borra BD + og:images) |
+| `scripts/make-release-zip.sh` | Carpetas runtime (`api/data`, `api/covers`, `api/artist-img`) salen **775** en el ZIP (kit del hosting intacto tras una extracción limpia) + verificación dura: si falta CUALQUIER archivo clave (artista.php incluido) el build FALLA + SHA-256 en la salida |
+| `README.md` | Fichas: escritor único + reconciliación + stats:check; troubleshooting reescrito («Las fichas no se crean», «Las fichas no aparecen en Google» con el caso del sitemap); tabla de archivos de datos actualizada |
+| `CAMBIOS.md` | Esta entrada |
+
+## 🔬 Detalles de la reconciliación (por qué no pierde ni duplica pases)
+
+- El historial JSON es la fuente de la verdad: cada entrada lleva su `ts`. La reconciliación busca `(clave_de_artista, ts)` en `pases`: si existe, se salta; si no, registra el pase (y la ficha nace si es su primera reproducción).
+- El pase del navegador queda registrado en el historial aunque el cron esté caído → cuando el cron vuelve, la reconciliación lo incorpora con su ts ORIGINAL (la ficha conserva la hora real de la emisión).
+- Corre en cada pasada del cron (barata: 15 filas) y a mano con `stats:reconciliar`.
+
+## 🧪 Verificación (v0.1.9.1)
+
+- **`test-fase10.sh` ampliada: 88/88** — nuevas pruebas: la web NO crea ficha ni toca la BD (escritor único), la reconciliación registra el pase del navegador y crea su ficha, la reconciliación repetida no duplica, `stats:check` corre y reporta, sitemap sin BD es XML parseable (el caso exacto del error reportado), y la reconciliación con BD rota falla en silencio sin romper el historial. Todo lo previo (nacimiento, idempotencia, acumulación, og:image, ficha 200/304/404, votos, slugs, sitemap 304, robots) sigue en verde.
+- Suites previas en verde: `test-tabs-mini.js` **69/69**, `test-umami-events.js` **29/29**, `test-history-lib.php` **16/16**.
+- `php -l` limpio en los 7 PHP tocados; `node --check` limpio en los 3 JS.

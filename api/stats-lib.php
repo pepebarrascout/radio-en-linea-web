@@ -25,6 +25,16 @@
  *  ficha usan el mismo sistema de siempre (api/vote.php) y solo
  *  muestran el voto del visitante, sin totales.
  *
+ *  ⭐ v0.1.9.1 — ESCRITOR ÚNICO: la base de datos solo la ESCRIBE
+ *  el cron del servidor (CLI). Las páginas web (artista.php,
+ *  sitemap, enlaces del historial) la LEEN y jamás crean ni
+ *  escriben nada. Esto elimina de raíz el problema de permisos
+ *  del hosting (www-data sin permiso de creación) y los locks
+ *  cruzados entre usuarios: el cron corre como el dueño de los
+ *  archivos y la web necesita SOLO lectura. Si un pase llegó al
+ *  historial por el respaldo del navegador (cron caído), el cron
+ *  lo recupera solo con qcrStatsReconciliarHistorial().
+ *
  *  ⭐ Este módulo JAMÁS rompe el registro del historial: todos los
  *  fallos son silenciosos y el resto de la web sigue funcionando
  *  igual aunque la base de datos no esté disponible.
@@ -71,25 +81,68 @@ define('MAX_GENEROS_FICHA', 12);
 // ── Base de datos ────────────────────────────────────────────
 
 /**
- * Conexión PDO a SQLite (una por proceso), con esquema creado al
- * vuelo. Devuelve null si no hay forma de trabajar (la web sigue
- * funcionando sin estadísticas).
+ * ¿Puede ESTE proceso escribir en la base de datos de fichas?
  *
- * PRAGMAs: busy_timeout evita errores "database is locked" entre
- * el cron y los navegadores; WAL permite lecturas concurrentes
- * con escritura (si el hosting no lo soporta, queda el journal
- * clásico sin más); synchronous NORMAL es seguro con WAL y rápido.
+ * v0.1.9.1 — Escritor único: SOLO el cron del servidor (CLI).
+ * La web jamás escribe fichas: el respaldo del navegador deja el
+ * pase en el historial y el cron lo recupera con la reconciliación.
+ * En pruebas se permite la escritura web con
+ * QCR_STATS_ALLOW_WEB_WRITE=1.
  */
-function qcrStatsDb(): ?PDO
+function qcrStatsEscrituraPermitida(): bool
 {
-    static $db = null;
-    if ($db instanceof PDO) {
-        return $db;
+    if (getenv('QCR_STATS_ALLOW_WEB_WRITE') === '1') {
+        return true;
+    }
+    return PHP_SAPI === 'cli';
+}
+
+/**
+ * Conexión PDO a SQLite, con esquema creado al vuelo SOLO cuando se
+ * va a escribir. Devuelve null si no hay forma de trabajar (la web
+ * sigue funcionando sin estadísticas).
+ *
+ * v0.1.9.1 — dos conexiones por proceso (lectora y escritora):
+ *
+ *   - El LECTOR (web) jamás crea nada: si stats.db no existe aún
+ *     devuelve null en silencio — el cron del servidor la creará
+ *     en su siguiente pasada. Así el nacimiento de la base jamás
+ *     depende de los permisos del usuario del servidor web, que
+ *     era el problema de siempre en este hosting.
+ *
+ *   - El ESCRITOR (cron/CLI) crea carpeta y archivo, fija el
+ *     journal CLÁSICO (DELETE: compatibilidad total en hosting
+ *     compartido — el modo WAL exige ficheros -wal/-shm accesibles
+ *     para TODOS los lectores, frágil entre usuarios distintos) y
+ *     aplica el kit de permisos del hosting (0775 carpeta, 0664
+ *     archivo: grupo del dueño con escritura).
+ *
+ * PRAGMA busy_timeout evita errores "database is locked" entre el
+ * cron y las lecturas de la web; synchronous NORMAL es rápido y
+ * seguro con journal clásico en pases tan pequeños.
+ */
+function qcrStatsDb(bool $forWrite = false): ?PDO
+{
+    static $dbRead = null;
+    static $dbWrite = null;
+    if ($forWrite) {
+        if ($dbWrite instanceof PDO) {
+            return $dbWrite;
+        }
+    } elseif ($dbRead instanceof PDO) {
+        return $dbRead;
     }
 
     $dir = dirname(STATS_DB);
-    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-        return null;
+
+    if (!is_file(STATS_DB)) {
+        if (!$forWrite) {
+            return null;   // el lector no crea la base: la crea el cron
+        }
+        if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
+            return null;
+        }
+        @chmod($dir, 0775);   // kit del hosting: grupo con escritura
     }
 
     try {
@@ -101,12 +154,16 @@ function qcrStatsDb(): ?PDO
         return null;
     }
 
+    $schemaOk = false;
     try {
         $db->exec('PRAGMA busy_timeout = 5000');
-        try {
-            $db->exec('PRAGMA journal_mode = WAL');
-        } catch (Throwable $e) { /* journal clásico: suficiente */ }
         $db->exec('PRAGMA synchronous = NORMAL');
+        if ($forWrite) {
+            try {
+                $db->exec('PRAGMA journal_mode = DELETE');
+            } catch (Throwable $e) { /* si ya estaba, no-op */ }
+            @chmod(STATS_DB, 0664);   // legible por la web, grupo con escritura
+        }
         $db->exec(
             'CREATE TABLE IF NOT EXISTS artistas (
                 clave         TEXT PRIMARY KEY,
@@ -136,10 +193,21 @@ function qcrStatsDb(): ?PDO
             )'
         );
         $db->exec('CREATE INDEX IF NOT EXISTS ix_pases_artista_ts ON pases (artista, ts)');
+        $schemaOk = true;
     } catch (Throwable $e) {
-        return null;
+        if ($forWrite) {
+            return null;   // el escritor necesita el esquema sí o sí
+        }
+        // Lector: si el esquema no se pudo tocar (BD nueva sin
+        // tablas, o archivo sin permiso de escritura) las consultas
+        // de abajo fallarán por sí solas y cada una devuelve vacío.
     }
 
+    if ($forWrite) {
+        $dbWrite = $db;
+    } else {
+        $dbRead = $db;
+    }
     return $db;
 }
 
@@ -224,6 +292,15 @@ function qcrStatsRegisterPlay(array $song, int $ts, string $artworkRaw = ''): ar
 {
     $res = ['ok' => false, 'nueva_ficha' => false, 'slug' => '', 'error' => null];
 
+    // v0.1.9.1 — Escritor único: solo el cron (CLI) registra pases.
+    // La web ya dejó el pase en el historial; el cron lo recupera
+    // con la reconciliación. Así la BD jamás depende de los
+    // permisos de www-data.
+    if (!qcrStatsEscrituraPermitida()) {
+        $res['error'] = 'escritura_solo_cron';
+        return $res;
+    }
+
     $artist = trim((string)($song['artist'] ?? ''));
     $title  = trim((string)($song['title'] ?? ''));
     if ($artist === '' || $title === '' || $ts <= 0) {
@@ -231,7 +308,7 @@ function qcrStatsRegisterPlay(array $song, int $ts, string $artworkRaw = ''): ar
         return $res;
     }
 
-    $db = qcrStatsDb();
+    $db = qcrStatsDb(true);
     if (!$db) {
         $res['error'] = 'sin_base_de_datos';
         return $res;
@@ -606,4 +683,151 @@ function qcrStatsFilasSitemap(): ?array
     } catch (Throwable $e) {
         return null;
     }
+}
+
+// ── Reconciliación (el cron recupera lo que dejó el navegador) ──
+
+/**
+ * v0.1.9.1 — Reconciliación historial → fichas.
+ *
+ * El historial JSON es la fuente de la verdad de lo registrado.
+ * La base de fichas la escribe SOLO el cron (escritor único), así
+ * que si estuvo caído y algún navegador registró la emisión en el
+ * historial, ese pase no llegó a la base de datos. Esta pasada
+ * revisa el historial visible y registra los pases que falten,
+ * identificados por clave de artista + ts (único por emisión: no
+ * hay duplicados posibles). Las fichas que deban nacer, nacen aquí
+ * con su primera reproducción registrada.
+ *
+ * Se ejecuta en CADA pasada del cron (api/cron-update.php) y a
+ * mano con `php api/maintenance.php stats:reconciliar`. Solo CLI.
+ *
+ * $history = historial en bruto (con ts), como devuelve
+ *            readHistoryLocked().
+ *
+ * Devuelve: ['revisados'=>int, 'nuevos'=>int, 'fichas_nuevas'=>int,
+ *            'error'=>?string]
+ */
+function qcrStatsReconciliarHistorial(array $history): array
+{
+    $res = ['revisados' => 0, 'nuevos' => 0, 'fichas_nuevas' => 0, 'error' => null];
+
+    if (!qcrStatsEscrituraPermitida()) {
+        $res['error'] = 'escritura_solo_cron';
+        return $res;
+    }
+
+    $db = qcrStatsDb(true);
+    if (!$db) {
+        $res['error'] = 'sin_base_de_datos';
+        return $res;
+    }
+
+    foreach ($history as $entry) {
+        $ts     = (int)($entry['ts'] ?? 0);
+        $artist = trim((string)($entry['artist'] ?? ''));
+        $title  = trim((string)($entry['title'] ?? ''));
+        if ($ts <= 0 || $artist === '' || $title === '') {
+            continue;
+        }
+        $res['revisados']++;
+
+        // ¿Ya está este pase en la base? (clave de artista + ts)
+        try {
+            $clave = md5(normalizeForKey($artist));
+            $st = $db->prepare('SELECT 1 FROM pases WHERE artista = ? AND ts = ? LIMIT 1');
+            $st->execute([$clave, $ts]);
+            if ($st->fetchColumn() !== false) {
+                continue;   // ya registrado: nada que hacer
+            }
+        } catch (Throwable $e) {
+            $res['error'] = 'stats_excepcion';
+            continue;
+        }
+
+        $song = [
+            'title'    => $title,
+            'artist'   => $artist,
+            'itemId'   => (string)($entry['itemId'] ?? ''),
+            'genre'    => (string)($entry['genre'] ?? ''),
+            'duration' => (string)($entry['duration'] ?? ''),
+            'album'    => (string)($entry['album'] ?? ''),
+        ];
+        $r = qcrStatsRegisterPlay($song, $ts, '');
+        if (!empty($r['ok'])) {
+            $res['nuevos']++;
+            if (!empty($r['nueva_ficha'])) {
+                $res['fichas_nuevas']++;
+            }
+        } elseif ($res['error'] === null) {
+            $res['error'] = (string)($r['error'] ?? 'stats_excepcion');
+        }
+    }
+
+    return $res;
+}
+
+// ── Diagnóstico (para maintenance.php) ───────────────────────
+
+/**
+ * v0.1.9.1 — Diagnóstico 100% LECTURA de la base de fichas (el
+ * comando `stats:check` de api/maintenance.php). No crea ni
+ * escribe nada: se puede correr en cualquier momento.
+ *
+ * Devuelve un arreglo plano con el estado real: extensión SQLite
+ * disponible, rutas, permisos, tamaños y conteos. El objetivo es
+ * que JAMÁS haya que adivinar por qué las fichas no crecen.
+ */
+function qcrStatsDiagnostico(): array
+{
+    $dir = dirname(STATS_DB);
+
+    $d = [
+        'db'             => STATS_DB,
+        'pdo_sqlite'     => in_array('sqlite', PDO::getAvailableDrivers(), true),
+        'clase_sqlite3'  => class_exists('SQLite3'),
+        'carpeta'        => $dir,
+        'carpeta_existe' => is_dir($dir),
+        'permisos_carpeta' => null,
+        'escritura_cli'  => null,
+        'bd_existe'      => is_file(STATS_DB),
+        'bd_bytes'       => is_file(STATS_DB) ? (int)@filesize(STATS_DB) : 0,
+        'artistas'       => null,
+        'pases'          => null,
+        'ultimo_pase'    => null,
+        'og_imagenes'    => null,
+        'og_carpeta'     => ARTIST_IMG_DIR,
+        'error'          => null,
+    ];
+
+    if (is_dir($dir)) {
+        $perms = @fileperms($dir);
+        $d['permisos_carpeta'] = $perms !== false ? substr(sprintf('%o', $perms), -4) : null;
+        $probe = @tempnam($dir, 'probe');
+        if ($probe !== false) {
+            @unlink($probe);
+            $d['escritura_cli'] = true;
+        } else {
+            $d['escritura_cli'] = false;
+        }
+    }
+
+    if ($d['bd_existe']) {
+        try {
+            $db = qcrStatsDb();
+            if ($db instanceof PDO) {
+                $d['artistas']    = (int)$db->query('SELECT COUNT(*) FROM artistas')->fetchColumn();
+                $d['pases']       = (int)$db->query('SELECT COUNT(*) FROM pases')->fetchColumn();
+                $d['ultimo_pase'] = (int)$db->query('SELECT COALESCE(MAX(ts), 0) FROM pases')->fetchColumn();
+            }
+        } catch (Throwable $e) {
+            $d['error'] = 'lectura_fallida';
+        }
+    }
+
+    if (is_dir(ARTIST_IMG_DIR)) {
+        $d['og_imagenes'] = count(glob(ARTIST_IMG_DIR . '/*.jpg') ?: []);
+    }
+
+    return $d;
 }

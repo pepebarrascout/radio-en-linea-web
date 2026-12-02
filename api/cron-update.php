@@ -267,6 +267,24 @@ if ($registered && is_array($statsLast)) {
         'error'       => $statsLast['error'] ?? null,
     ];
 }
+
+// ── v0.1.9.1 — Reconciliación historial → fichas ──
+// La base de fichas la escribe SOLO el cron (escritor único): si
+// estuvo caído y algún navegador registró la emisión en el
+// historial, aquí se recupera sin duplicados (clave de artista +
+// ts, único por emisión). Barata: son las 15 filas visibles.
+$statsRecon = ['revisados' => 0, 'nuevos' => 0, 'fichas_nuevas' => 0, 'error' => null];
+try {
+    if (!function_exists('qcrStatsReconciliarHistorial')) {
+        require_once __DIR__ . '/stats-lib.php';
+    }
+    $statsRecon = qcrStatsReconciliarHistorial($history);
+} catch (Throwable $e) {
+    $statsRecon['error'] = 'stats_excepcion';
+}
+if ($statsRecon['nuevos'] > 0 || $statsRecon['error'] !== null) {
+    $log['fichas_reconciliadas'] = $statsRecon;
+}
 $log['song']       = [
     'title'  => $title,
     'artist' => $artist,
@@ -290,6 +308,16 @@ if ($isCli) {
                 echo "Fichas: pase acumulado (" . $f['slug'] . ")\n";
             } else {
                 echo "Fichas: ERROR (" . ($f['error'] ?? '?') . ")\n";
+            }
+        }
+        if (isset($log['fichas_reconciliadas'])) {
+            $rc = $log['fichas_reconciliadas'];
+            if (!empty($rc['nuevos'])) {
+                echo "Reconciliación de fichas: {$rc['nuevos']} pase(s) recuperado(s)"
+                   . (!empty($rc['fichas_nuevas']) ? ", {$rc['fichas_nuevas']} ficha(s) nueva(s)" : '')
+                   . "\n";
+            } elseif (!empty($rc['error'])) {
+                echo "Reconciliación de fichas: ERROR (" . $rc['error'] . ")\n";
             }
         }
         if ($coversDeleted > 0) {

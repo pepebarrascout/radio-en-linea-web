@@ -19,11 +19,26 @@
  *    history:dedupe    Colapsa en el propio history.json las
  *                      emisiones duplicadas (rebote de metadatos).
  *
+ *  v0.1.9.1 — Fichas de artista (SQLite, escritor único = cron):
+ *    stats:check        Diagnóstico 100% lectura de la base de
+ *                       fichas: extensión SQLite, rutas, permisos,
+ *                       conteos y última actividad. El PRIMER
+ *                       comando ante cualquier duda con fichas.
+ *    stats:reconciliar  Registra en la base los pases del historial
+ *                       visible que falten (idempotente por clave +
+ *                       ts). El cron ya lo hace cada pasada; esto
+ *                       lo fuerza a mano.
+ *    stats:reiniciar    Borra la base de fichas y sus og:images
+ *                       (empezar de cero). Exige --force.
+ *
  *  Ejemplos:
  *      php api/maintenance.php covers:audit
  *      php api/maintenance.php covers:clean
  *      php api/maintenance.php covers:backfill --force
  *      php api/maintenance.php history:dedupe
+ *      php api/maintenance.php stats:check
+ *      php api/maintenance.php stats:reconciliar
+ *      php api/maintenance.php stats:reiniciar --force
  * ============================================================
  */
 
@@ -312,6 +327,101 @@ switch ($command) {
         say("Entradas antes: {$before} | después: " . count($kept) . " | duplicados eliminados: {$removed}");
         break;
 
+    case 'stats:check':
+        say('═══ Diagnóstico de fichas de artista (solo lectura) ═══');
+        if (!function_exists('qcrStatsDiagnostico')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        $d = qcrStatsDiagnostico();
+
+        say('Motor:');
+        say('  - PDO SQLite disponible: ' . ($d['pdo_sqlite'] ? 'SÍ' : 'NO ⚠️'));
+        say('  - Extensión SQLite3 (alternativa): ' . ($d['clase_sqlite3'] ? 'SÍ' : 'NO'));
+        if (!$d['pdo_sqlite'] && !$d['clase_sqlite3']) {
+            say('    ⚠️ Sin SQLite en PHP las fichas no pueden existir.');
+            say('      Pide al hosting activar pdo_sqlite para la versión CLI de PHP.');
+        }
+        say('Base de datos:');
+        say('  - Ruta: ' . $d['db']);
+        say('  - Carpeta existe: ' . ($d['carpeta_existe'] ? 'SÍ' : 'NO (el cron la crea)'));
+        if ($d['carpeta_existe']) {
+            $grupoEscritura = $d['permisos_carpeta'] !== null
+                && (int)$d['permisos_carpeta'] >= 775;   // 0775 o superior: grupo con escritura
+            say("  - Permisos de la carpeta: {$d['permisos_carpeta']}"
+                . ($grupoEscritura ? ' (grupo con escritura ✓)' : ' (sin escritura de grupo: kit 775/664 del hosting)'));
+            say('  - El CLI puede escribir en ella: ' . ($d['escritura_cli'] ? 'SÍ ✓' : 'NO ⚠️ (revisa propietario/permisos)'));
+        }
+        say('  - BD existe: ' . ($d['bd_existe'] ? 'SÍ (' . fmtBytes($d['bd_bytes']) . ')' : 'NO todavía (nace con el primer pase del cron)'));
+        if ($d['bd_existe']) {
+            say("  - Artistas con ficha: {$d['artistas']}");
+            say("  - Pases registrados: {$d['pases']}");
+            if ($d['ultimo_pase'] > 0) {
+                say('  - Último pase: ' . date('Y-m-d H:i:s', $d['ultimo_pase']));
+            }
+        }
+        if ($d['og_imagenes'] !== null) {
+            say("og:images descargadas: {$d['og_imagenes']} (carpeta {$d['og_carpeta']})");
+        }
+        say('');
+        say('Recuerda: la base la crea y la escribe SOLO el cron (CLI,');
+        say('escritor único). La web solo lee. Si el cron corre cada minuto');
+        say('y este informe está bien, las fichas crecen solas.');
+        break;
+
+    case 'stats:reconciliar':
+        say('═══ Reconciliación historial → fichas ═══');
+        if (!function_exists('qcrStatsReconciliarHistorial')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        $r = qcrStatsReconciliarHistorial($history);
+        say("Pases revisados del historial visible: {$r['revisados']}");
+        say("Pases nuevos registrados en la base: {$r['nuevos']}");
+        say("Fichas nuevas creadas: {$r['fichas_nuevas']}");
+        if ($r['error'] !== null) {
+            say('Aviso: ' . $r['error']);
+        }
+        say('Idempotente por diseño: correrlo otra vez no duplica nada.');
+        break;
+
+    case 'stats:reiniciar':
+        if (!function_exists('qcrStatsReconciliarHistorial')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        if (!$force) {
+            say('═══ Reinicio de la base de fichas (DEMO, sin borrar) ═══');
+            say('Se borraría: ' . STATS_DB);
+            foreach ([STATS_DB . '-wal', STATS_DB . '-shm', STATS_DB . '-journal'] as $side) {
+                if (is_file($side)) {
+                    say('Se borraría: ' . $side);
+                }
+            }
+            say('Se borrarían las og:images de ' . ARTIST_IMG_DIR . '/*.jpg');
+            say('');
+            say('Esto vuelve a «empezar de cero»: las fichas renacen con la');
+            say('siguiente reproducción registrada por el cron.');
+            say('Confirma con:  php api/maintenance.php stats:reiniciar --force');
+            break;
+        }
+        say('═══ Reinicio de la base de fichas (--force) ═══');
+        $borrados = 0;
+        foreach (array_merge([STATS_DB], [
+            STATS_DB . '-wal', STATS_DB . '-shm', STATS_DB . '-journal',
+        ]) as $side) {
+            if (is_file($side) && @unlink($side)) {
+                $borrados++;
+                say("  borrado: {$side}");
+            }
+        }
+        foreach (glob(ARTIST_IMG_DIR . '/*.jpg') ?: [] as $img) {
+            if (@unlink($img)) {
+                $borrados++;
+                say("  borrado: {$img}");
+            }
+        }
+        say("Archivos borrados: {$borrados}");
+        say('Base reiniciada: las fichas renacen con la próxima reproducción.');
+        break;
+
     default:
         say('Uso: php api/maintenance.php <comando> [--force]');
         say('');
@@ -320,5 +430,8 @@ switch ($command) {
         say('  covers:clean      Borra inválidas, vacías, .tmp y duplicadas');
         say('  covers:backfill   Retro-relleno por itemId (opcional --force)');
         say('  history:dedupe    Colapsa emisiones duplicadas del historial');
+        say('  stats:check       Diagnóstico de fichas (solo lectura)');
+        say('  stats:reconciliar Registra los pases del historial que falten');
+        say('  stats:reiniciar   Borra fichas y og:images (exige --force)');
         exit(1);
 }
