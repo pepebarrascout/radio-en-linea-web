@@ -1,17 +1,20 @@
 /* ============================================================
- *  Que Chilero Radio — ficha.js (página de artista, v0.1.11)
+ *  Que Chilero Radio — ficha.js (páginas directas, v0.1.12)
  * ============================================================
- *  JS vanilla para artista.php. Comparte el diseño, el tema
- *  claro/oscuro (misma clave qcr-theme) y el sistema de votos
- *  con la radio (api/vote.php, cookie anónima qc_vid):
+ *  JS vanilla compartido por artista.php, genero.php y top25.php.
+ *  Comparte el diseño, el tema claro/oscuro (misma clave
+ *  qcr-theme) y el sistema de votos con la radio (api/vote.php,
+ *  cookie anónima qc_vid):
  *
  *   - Tema claro/oscuro persistente (mismo guardado que la radio)
- *   - Votos 👍/👎 de la ficha: solo el voto PROPIO, sin conteos
+ *   - Votos 👍/👎 de las listas: solo el voto PROPIO, sin conteos
  *     públicos (no se guardan en la base de datos de fichas:
  *     quizá en el futuro, según el administrador)
  *   - Compartir en redes: copiar enlace + compartir nativo
- *   - Umami: cada ficha se analiza por separado
- *     (evento 'ficha-visitada' con el slug + pageview de la URL)
+ *   - Umami: cada ficha se analiza por separado — el tipo de
+ *     página (data-page-tipo: artista/genero/top25) elige el
+ *     evento: 'ficha-visitada' {artista} / 'genero-visitado'
+ *     {genero} / 'top25-visitada'
  *   - 100% defensivo: nada de esto puede romper la página
  * ============================================================ */
 (function () {
@@ -178,13 +181,16 @@
     var nombre = (b && b.getAttribute('data-share-nombre')) || ARTISTA || 'Que Chilero Radio';
     var url = (b && b.getAttribute('data-share-url')) || '';
     if (!url) { try { url = location.href.split('#')[0]; } catch (e) { url = ''; } }
-    return { nombre: nombre, url: url };
+    // v0.1.12: cada tipo de página redacta su texto (data-share-texto);
+    // si no viene, el clásico de la ficha de artista.
+    var texto = (b && b.getAttribute('data-share-texto')) || '';
+    if (!texto) texto = 'Escucha a ' + nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
+    return { nombre: nombre, url: url, texto: texto };
   }
 
-  function compartirUrl(red, nombre, url) {
-    var text = 'Escucha a ' + nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
+  function compartirUrl(red, texto, url) {
     var u = encodeURIComponent(url);
-    var t = encodeURIComponent(text);
+    var t = encodeURIComponent(texto);
     switch (red) {
       case 'whatsapp':  return 'https://wa.me/?text=' + t + '%20' + u;
       case 'facebook':  return 'https://www.facebook.com/sharer/sharer.php?u=' + u;
@@ -226,7 +232,7 @@
         var d = shareDatos();
         navigator.share({
           title: d.nombre ? d.nombre + ' — Que Chilero Radio' : 'Que Chilero Radio',
-          text: 'Escucha a ' + d.nombre + ' en Que Chilero Radio',
+          text: d.texto,
           url: d.url,
         }).catch(function () { /* el usuario canceló: normal */ });
       });
@@ -236,7 +242,7 @@
     document.querySelectorAll('.btn-compartir[data-red]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var d = shareDatos();
-        var url = compartirUrl(btn.getAttribute('data-red'), d.nombre, d.url);
+        var url = compartirUrl(btn.getAttribute('data-red'), d.texto, d.url);
         if (url !== '') {
           window.open(url, '_blank', 'noopener');
         }
@@ -244,9 +250,20 @@
     });
   }
 
-  // ── Umami: esta ficha, esta artista ────────────────────────
+  // ── Umami: esta ficha, este tipo de página (v0.1.12) ───────
+  // artista.php → 'ficha-visitada' {artista}
+  // genero.php  → 'genero-visitado' {genero}
+  // top25.php   → 'top25-visitada'
   function initUmami() {
-    if (SLUG) trackEvent('ficha-visitada', { artista: SLUG });
+    var tipo = (body && body.getAttribute('data-page-tipo')) || 'artista';
+    var slug = (body && body.getAttribute('data-page-slug')) || SLUG || '';
+    if (tipo === 'genero') {
+      if (slug) trackEvent('genero-visitado', { genero: slug });
+    } else if (tipo === 'top25') {
+      trackEvent('top25-visitada');
+    } else if (SLUG) {
+      trackEvent('ficha-visitada', { artista: SLUG });
+    }
   }
 
   // ── Arranque ───────────────────────────────────────────────

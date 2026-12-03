@@ -672,3 +672,56 @@ Fecha: 2026-09-15
 - **Suite `test-fase10.sh`: 135/135** — nuevas secciones: ficha del dúo nace SOLO del principal (y NO del segundo nombre), grupo con «y» NO se parte, history.php enlaza al principal, «feat.» corta, `stats:normalizar` (1 conversión + 1 fusión, pases movidos 1+2=3, tiempo recalculado 650 s, géneros unidos sin duplicar, fila del dúo eliminada), idempotencia del normalizador, reconciliación sin recrear compuestas, sin `wa.me`/`sharer` en el HTML de la ficha, sin píldora, textos retirados, imagen clicable, enlace bajo el género, SW v16, nombres antiguos fuera del CSS.
 - Suites previas en verde: `test-tabs-mini.js` **69/69** (v16), `test-umami-events.js` **30/30** (v16), `test-history-lib.php` **16/16**.
 - **Navegador real (Chromium, mock de Jellyfin)**: fichas sembradas con "Alyona Yarushina, Bryan Adams" y "Luis Miguel feat. Armando Manzanero" → BD con `alyona-yarushina` y `luis-miguel` (primeros nombres). Los 6 botones de compartir visibles y SIN nada encima (`elementFromPoint` = propio botón) en escritorio claro/oscuro, móvil 390px y artista.php directa, al instante y a +2 s. Clic en «Volver» y en la IMAGEN → regresa a Música con hash limpio (`#canciones`), radio intacta.
+
+---
+
+# v0.1.12 — Fichas de género + Top 25 (12 meses) + textos de ficha + pestañas «Programas» + sitemap Guatemala
+
+*Un lote del administrador tras validar la v0.1.11 en producción: fichas de género musical, ficha del Top 25 con ventana móvil de 12 meses, ajustes de textos y de orden en la ficha de artista, pestaña «Programas» con slugs acordes a su texto, tres pastillas hacia el Top 25 en el Reproductor, sitemap en hora de Guatemala con las fichas nuevas y un tutorial de edición para hacer cambios menores sin romper nada.*
+
+## 🎯 Qué se agrega
+
+| Cambio | Detalle |
+|---|---|
+| **Fichas de GÉNERO (NUEVO)** | `genero.php?g=slug` — funciona igual que las fichas de artista pero DERIVADA de la tabla `pases` al vuelo (nada extra que escribir, siempre al día): estadísticas (reproducciones, tiempo total, **artistas distintos**, más reciente), las **ÚLTIMAS 10 reproducciones del género** (DESCENDENTES, con el **artista ENLAZADO a su ficha** y votos propios) y la **LISTA DE LOS ÚLTIMOS 10 GÉNEROS EN ANTENA** (cada pastilla abre su ficha). Se llega tocando una **pastilla de género** en la ficha de artista (v0.1.12: pastillas MÁS GRANDES — `.pill-genero` — y CLICABLES, también las de cada canción). Vista interna del SPA con deep-link `#genero=slug`, mini-reproductor visible, radio intacta; API `api/genero-data.php` (JSON, lectura pura) |
+| **TOP 25 (NUEVO)** | `top25.php` — una ficha con lo MÁS ESCUCHADO en los **ÚLTIMOS 12 MESES**: ventana MÓVIL sobre `pases` (desde = ahora − 365 días; **al cumplir un año, una emisión deja de contar**, pedido explícito del administrador — sin acumulación más allá del año y sin mantenimiento). Tres listas: **25 artistas** (clic → ficha del artista), **25 canciones** (clic → ficha del ARTISTA que la canta) y **25 géneros** (clic → ficha del género), cada una con posición numerada y conteo. Estadísticas de cabecera de la ventana. **TRES PASTILLAS** en la pestaña Reproductor (antes del pie de página) — «Top 25 · Artistas / Canciones / Géneros» — abren la vista interna y **caen en SU sección** (scroll automático). Deep-link `#top25[=seccion]`; API `api/top25-data.php` |
+| **Listas DESCENDENTES** | `qcrStatsFichaPorSlug()` ya no invierte: las últimas canciones salen **con la MÁS RECIENTE primero** (artista.php, vista interna y JSON) — pedido del administrador |
+| **Textos de la ficha (pedidos del administrador)** | Fuera el texto **«Artista en antena»** sobre el nombre (artista.php y app.js); fuera el texto «Últimas N de M reproducciones registradas en orden cronológico. Los votos son personales…» bajo el título de la lista; «primera vez en antena» → **«primera vez»**; «última vez en antena» → **«más reciente»** |
+| **Pestañas con slugs = su texto** | «Programación» pasa a **«Programas»** y los slugs de TODAS las pestañas corresponden a su texto: `#reproductor`, `#musica`, `#programas` (antes `#canciones`/`#programacion`). **Compatibilidad**: los hashes antiguos se aceptan y se NORMALIZAN a los nuevos (los enlaces compartidos antes de v0.1.12 siguen funcionando). `TABS` + `TAB_ALIAS` en app.js; IDs/paneles renombrados (`panel-musica`, `panel-programas`, `tab-btn-*`) |
+| **Sitemap en hora de Guatemala** | El `lastmod` sale con el desfase REAL del sitio (**−06:00, America/Guatemala**) y no en UTC (+00:00, como antes). Se añaden las **fichas de género** y **top25.php**, además de `priority` (1.0 portada / 0.9 top25 / 0.8 artistas / 0.7 géneros) y `changefreq` — todo para una indexación correcta |
+| **Umami** | Eventos nuevos: `genero-visitado` {genero} y `top25-visitada`; `pestana-cambiada` ahora registra vista=musica/programas |
+| **Tutorial de edición** | Documento (PDF en la release) que explica el funcionamiento de los archivos — en especial el CSS compilado (`cssbuild/input.css` → `assets/css/app.css`) y las funciones PHP relevantes — para hacer cambios menores (títulos, textos) que no rompan nada; incluye el porqué de los «cambios que no se ven» (SW precacheado, CSS compilado, textos viviendo en varios archivos) |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `api/stats-lib.php` | Géneros: `qcrStatsSlugDeGenero()`, `qcrStatsAgregadosGeneros()`, `qcrStatsMapaSlugsGeneros()` (colisiones: gana el más reproducido), `qcrStatsFichaGenero()`, `qcrStatsGenerosRecientes()`, `qcrStatsFilasSitemapGeneros()`. Top 25: `qcrStatsTop25()` con `TOP25_VENTANA_SEGUNDOS` (365 días). Índice `ix_pases_ts` (SOLO el escritor — la web jamás lo crea: escritor único). `qcrStatsFichaPorSlug()` DESCENDENTE |
+| `api/genero-data.php` (NUEVO) | JSON de la ficha de género para la vista interna (lectura pura, 404 JSON) |
+| `api/top25-data.php` (NUEVO) | JSON del Top 25 para la vista interna (lectura pura, 503 sin datos) |
+| `api/artista-data.php` | Géneros como `[{nombre, slug}]` y `generoSlug` por pase (las pastillas del SPA abren la ficha del género); pases DESCENDENTES |
+| `genero.php` (NUEVO) | Ficha pública del género (SEO completo: og/twitter/JSON-LD/canonical/ETag-304, compartir neutro, votos, página 404 propia) |
+| `top25.php` (NUEVO) | Ficha pública del Top 25 (SEO completo, tres secciones `#top-artistas/#top-canciones/#top-generos`, página 503 sin datos) |
+| `artista.php` | Sin «Artista en antena»; etiquetas «primera vez»/«más reciente»; sin el texto cronológico; pastillas de género grandes y clicable; lista DESCENDENTE; `data-share-texto` |
+| `index.php` | Pestaña «Programas»; slugs `musica`/`programas` (IDs y aria-*); panel de fichas genérico; sección de TRES PASTILLAS del Top 25 en el Reproductor |
+| `assets/js/app.js` | Motor de vistas internas generalizado (`openInterna(tipo,slug)` + `openFicha/openGenero/openTop25`); `renderGenero()`, `renderTop25()`, `filasPasesGeneroHtml()`, `generosRecientesHtml()`, `topFilaHtml()`; intercepción `a[data-ficha-genero]` y `[data-top25]`; textos retirados; píldoras de género clicable; `TABS` nuevos + `TAB_ALIAS`; init pasa SIEMPRE por `setTab` (regresión cazada por test-tabs-mini) |
+| `assets/js/ficha.js` | Comparte textos por tipo de página (`data-share-texto`); Umami por tipo (`data-page-tipo`: artista/genero/top25) |
+| `assets/css/app.css` + `cssbuild/input.css` | `.pill-genero` (pastilla grande clicable), `.top25-pill`, `.top25-pos`, `.top25-conteo`, `.top25-link`, `a.pill-soft` sin subrayado, utilidad `md:text-base` |
+| `sitemap.php` | Hora Guatemala (−06:00), géneros + top25, `priority`/`changefreq` |
+| `sw.js` | `qcr-static-v16` → `qcr-static-v17` (app.js/app.css precacheados) |
+| `README.md` / `CAMBIOS.md` | Features, fichas de género y Top 25, API, Umami, troubleshooting «cambios que no se ven» y URL de descarga |
+
+## 🧪 Verificación (v0.1.12)
+
+- `php -l` limpio (9 PHP) y `node --check` limpio (app.js, ficha.js, sw.js).
+- **Smoke funcional del backend** (BD temporal, 12 pases): ficha solo del principal (dúo NO existe), DESC confirmada, ficha de género con agregados y últimas 10, lista de géneros recientes ordenada por último pase, Top 25 con conteos correctos (agrupación artista+canción), filas de sitemap de género e índice `ix_pases_ts` creado por el escritor.
+- **Suite `test-fase10.sh`: 176/176** — sección nueva v0.1.12 (36 checks): pestañas/paneles renombrados, tres pastillas del Top 25, alias de hashes viejos, sin «Artista en antena», etiquetas «primera vez»/«más reciente», pastilla de género clicable, generoSlug + DESC en la API, endpoints de género y Top 25 (200/404), tres listas del Top 25 con enlaces, sitemap −06:00 sin +00:00 con géneros/top25/prioridades, CSS v0.1.12 en app.css e input.css, SW v17.
+- Suites previas en verde y actualizadas: `test-tabs-mini.js` **72/72** (slugs musica/programas + alias #canciones→#musica + v17), `test-umami-events.js` **32/32** (10 call-sites + eventos nuevos + v17), `test-history-lib.php` **16/16**.
+- **Navegador real (Chromium)**: flujo completo Reproductor → pastilla «Top 25 · Artistas» (hash `#top25=artistas`, scroll a la sección, 25 posiciones) → clic en un artista (ficha interna) → clic en la pastilla de género (84×32 px, hash `#genero=cumbia`, «Últimos géneros en antena» con 7 pastillas) → «Volver» regresa al Reproductor con hash limpio; mini-reproductor visible TODO el trayecto (la radio no se toca). Páginas directas genero.php y top25.php correctas (títulos, estadísticas, enlaces). Móvil 390px y tema oscuro OK. `elementFromPoint`: los 6 botones de compartir visibles y sin nada encima. Cero errores de consola.
+
+## 🚀 Puesta en marcha (v0.1.12)
+
+1. Sube el ZIP completo a `public_html/` (incluye `genero.php`, `top25.php`, `api/genero-data.php`, `api/top25-data.php`).
+2. **No hay paso de base de datos**: las fichas de género y el Top 25 salen de los pases ya registrados; el índice `ix_pases_ts` lo crea el cron en su primera pasada tras el despliegue (verifícalo con `php api/maintenance.php stats:check`).
+3. Los hashes viejos (`#canciones`, `#programacion`) siguen funcionando: no hay que tocar enlaces ya compartidos.
+4. (Opcional) Reenvía `sitemap.php` en Google Search Console para acelerar la indexación de las fichas nuevas.

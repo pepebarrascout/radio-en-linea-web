@@ -64,23 +64,33 @@ $canonical = $base . '/artista.php?a=' . rawurlencode((string)$artista['slug']);
 // ── Imagen del primer álbum (og:image); null → la vista usa el icono ──
 $imagen = qcrStatsOgUrlRelativa($clave, (int)$artista['og_estado']);
 
-// ── Géneros acumulados (la ficha muestra hasta 6) ──
+// ── Géneros acumulados CON SLUG (v0.1.12): la pastilla de género
+//    de la ficha es un ENLACE a la ficha del género ──
 $generos = json_decode((string)$artista['generos'], true);
 if (!is_array($generos)) {
     $generos = [];
 }
-$generos = array_values(array_filter(array_map('trim', array_slice($generos, 0, 6))));
+$generos = array_values(array_filter(array_map(
+    static function ($g) {
+        $g = trim((string)$g);
+        return $g === '' ? null : ['nombre' => $g, 'slug' => qcrStatsSlugDeGenero($g)];
+    },
+    array_slice($generos, 0, 6)
+)));
 
-// ── Pases cronológicos (antiguo → nuevo), tal cual artista.php ──
+// ── Pases DESCENDENTES (v0.1.12: el más reciente primero), tal
+//    cual artista.php. Cada pase lleva el slug de su género para
+//    que su pastilla también abra la ficha del género. ──
 $pases = array_map(
     static function ($p) {
         return [
-            'titulo'   => (string)$p['titulo'],
-            'album'    => (string)$p['album'],
-            'genero'   => (string)$p['genero'],
-            'duracion' => (int)$p['duracion'],
-            'ts'       => (int)$p['ts'],
-            'itemid'   => (string)$p['itemid'],
+            'titulo'     => (string)$p['titulo'],
+            'album'      => (string)$p['album'],
+            'genero'     => (string)$p['genero'],
+            'generoSlug' => (string)$p['genero'] !== '' ? qcrStatsSlugDeGenero((string)$p['genero']) : '',
+            'duracion'   => (int)$p['duracion'],
+            'ts'         => (int)$p['ts'],
+            'itemid'     => (string)$p['itemid'],
         ];
     },
     $ficha['pases']

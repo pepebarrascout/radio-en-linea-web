@@ -28,8 +28,10 @@
 | 🖼️ **Portadas de discos** | Miniaturas en caché local servidas desde el propio hosting |
 | 📅 **Programación semanal** | Programas por día y horario editando un simple `programacion.json` |
 | 🗳️ **Votos de oyentes** | Like/dislike anónimo (cookie, 1 voto activo por canción, cambiable) |
-| 🗂️ **Pestañas + mini-reproductor** (v0.1.8) | La app se organiza en tres vistas (**Reproductor · Música · Programación**) que viven en la MISMA página: cambiar de pestaña **jamás interrumpe el audio** (no hay recargas). Barra inferior persistente con portada, título, artista y play/pausa en Música y Programación (tarjeta compacta abajo a la derecha en escritorio). Enlaces directos a una vista con `#canciones` y `#programacion`. Historial ampliado de 10 a **15 canciones** y estado vacío amable |
-| 🎤 **Fichas de artista** (v0.1.11) | Cada artista que suena en la radio tiene **SU página**: nace con la primera reproducción registrada (del **artista principal**, nunca del dúo), acumula total, tiempo, géneros y las **últimas 150 canciones** con votos. Se ve DENTRO de la app sin cortar la radio (vista interna v0.1.10) y también como página directa `artista.php?a=slug` para SEO/redes. Imagen = **del primer álbum reproducido**. SEO completo (og:*, JSON-LD, canonical, sitemap) |
+| 🗂️ **Pestañas + mini-reproductor** (v0.1.8) | La app se organiza en tres vistas (**Reproductor · Música · Programas**) que viven en la MISMA página: cambiar de pestaña **jamás interrumpe el audio** (no hay recargas). Barra inferior persistente con portada, título, artista y play/pausa (tarjeta compacta abajo a la derecha en escritorio). Enlaces directos a una vista con slugs que corresponden al texto de cada pestaña (v0.1.12: `#reproductor`, `#musica`, `#programas` — los hashes antiguos `#canciones`/`#programacion` siguen funcionando). Historial de **15 canciones** y estado vacío amable |
+| 🎤 **Fichas de artista** (v0.1.12) | Cada artista que suena en la radio tiene **SU página**: nace con la primera reproducción registrada (del **artista principal**, nunca del dúo), acumula total, tiempo, géneros y las **últimas 150 canciones DESCENDENTES** (la más reciente primero, v0.1.12) con votos. Las **pastillas de género son MÁS GRANDES y CLICABLES**: abren la ficha del género (v0.1.12). Se ve DENTRO de la app sin cortar la radio (vista interna v0.1.10) y también como página directa `artista.php?a=slug` para SEO/redes. Imagen = **del primer álbum reproducido**. SEO completo (og:*, JSON-LD, canonical, sitemap) |
+| 🎸 **Fichas de género** (v0.1.12) | Cada género con reproducciones tiene **su página** (`genero.php?g=slug`, derivada de los pases al vuelo): estadísticas, las **últimas 10 reproducciones del género** con el artista enlazado y votos, y la **lista de los últimos 10 géneros en antena** (cada uno abre su ficha). Se llega tocando una pastilla de género en la ficha de artista |
+| 🏆 **Top 25** (v0.1.12) | Una ficha con **lo más escuchado en los ÚLTIMOS 12 MESES** (ventana móvil: al cumplir un año, una emisión deja de contar): los 25 artistas (→ su ficha), las 25 canciones (→ la ficha del artista que las canta) y los 25 géneros (→ su ficha). Tres pastillas en la pestaña Reproductor llevan al Top 25 y caen en SU sección |
 | 🔄 **Ciclo semanal de votos** | Jellyfin consume los totales 1 vez/semana con token; el contador vuelve a cero |
 | 🪪 **itemId de Jellyfin** | Cada voto viaja con el GUID del ítem para que el plugin consulte su base de datos |
 | 🛡️ **Sin dominios expuestos** | El navegador solo habla con tu hosting (proxys de NowPlaying y portadas); el dominio del servidor de la radio nunca aparece en el código ni en la red del cliente |
@@ -65,8 +67,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.11/radio-en-linea-web-v0.1.11.zip
-   unzip radio-en-linea-web-v0.1.11.zip && rm radio-en-linea-web-v0.1.11.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.12/radio-en-linea-web-v0.1.12.zip
+   unzip radio-en-linea-web-v0.1.12.zip && rm radio-en-linea-web-v0.1.12.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
@@ -297,7 +299,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 
 1. **Ahora suena**: el reproductor consulta `api/nowplaying.php` (proxy del propio hosting que oculta el servidor de la radio) cada 10 s y pinta portada, metadatos, votos y barra de progreso al instante.
 2. **Historial 24/7**: el cron del servidor registra cada canción (con su `itemId`) y baja la portada a `api/covers/`. Si un visitante detecta el cambio antes, el navegador hace un respaldo idempotente que además dispara la descarga de la portada en ese mismo momento.
-3. **Fichas de artista (v0.1.11)**: cada pase REAL registrado alimenta `api/data/stats.db` (SQLite): la ficha del artista **nace con su primera reproducción** — SIEMPRE del **artista principal** (primer nombre; "Alyona Yarushina, Bryan Adams" crea la ficha de Alyona Yarushina) — y acumula reproducciones, tiempo, géneros y las últimas 150 canciones. El nombre del artista en la pestaña Música abre la ficha DENTRO de la app (sin cortar la radio) y también existe como página directa (`artista.php?a=slug`).
+3. **Fichas de artista, género y Top 25 (v0.1.12)**: cada pase REAL registrado alimenta `api/data/stats.db` (SQLite): la ficha del artista **nace con su primera reproducción** — SIEMPRE del **artista principal** (primer nombre; "Alyona Yarushina, Bryan Adams" crea la ficha de Alyona Yarushina) — y acumula reproducciones, tiempo, géneros y las últimas 150 canciones (la más reciente primero). Las **fichas de género** y el **Top 25 de los últimos 12 meses** se derivan de los pases al vuelo (nada extra que escribir). Todo se abre DENTRO de la app (sin cortar la radio) y también existe como página directa (`artista.php?a=slug`, `genero.php?g=slug`, `top25.php`).
 4. **Votos**: cada oyente vota 👍/👎 una vez por canción (cookie anónima `qc_vid`, cambio y anulación permitidos). El voto se guarda con el `itemId` de Jellyfin. En la ficha funcionan igual y **NO se guardan en la base de datos de fichas**.
 5. **Ciclo semanal**: el plugin llama `api/votes.php?token=...` 1 vez/semana → recibe todo lo acumulado ordenado por popularidad, se guarda respaldo y el contador vuelve a cero (todos pueden volver a votar).
 
@@ -319,15 +321,20 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 | `api/push-config.php` | GET | Clave pública VAPID para el navegador (503 si no está configurada) |
 | `api/push-subscribe.php` | GET/POST/DELETE | Alta, cambio de franjas y baja de suscriptores push (`GET ?endpoint=` lee las franjas guardadas) |
 | `api/push-trigger.php` | CLI / HTTP | Cron de avisos + manuales (`--anuncio`, `--test-send`, `--dry-run`) |
-| `api/maintenance.php` | CLI | Auditoría/limpieza de portadas y deduplicación del historial |
+| `api/maintenance.php` | CLI | Auditoría/limpieza de portadas y deduplicación del historial · `stats:check` / `stats:reconciliar` / `stats:normalizar` / `stats:reiniciar` para las fichas |
 | `artista.php?a=slug` | GET | **Ficha pública del artista** (200/304 con ETag; 404 si aún no nació) |
-| `sitemap.php` | GET | Sitemap XML dinámico: portada + todas las fichas (304 por ETag) |
+| `api/artista-data.php?a=slug` | GET | Variante JSON de la ficha para la vista interna del SPA |
+| `genero.php?g=slug` | GET | **Ficha pública del género** (v0.1.12: 200/304; 404 si el género no tiene pases) |
+| `api/genero-data.php?g=slug` | GET | Variante JSON de la ficha de género (últimas 10 + géneros recientes) |
+| `top25.php` | GET | **Ficha pública del Top 25** (v0.1.12: artistas/canciones/géneros, últimos 12 meses) |
+| `api/top25-data.php` | GET | Variante JSON del Top 25 para la vista interna del SPA |
+| `sitemap.php` | GET | Sitemap XML dinámico: portada + Top 25 + fichas de artista + fichas de género, con `lastmod` en hora de Guatemala (−06:00) y prioridades (304 por ETag) |
 
 Carpetas protegidas con `.htaccess` (Apache 2.2/2.4): `api/data/` (votos, votantes, suscriptores push, respaldos y la base de datos de fichas) y `api/covers/`.
 
 ---
 
-## 🎤 Fichas de artista (v0.1.11)
+## 🎤 Fichas de artista (v0.1.12)
 
 Cada artista con al menos una reproducción registrada tiene **su página pública**:
 
@@ -341,21 +348,23 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 - **Solo el artista principal**: si los metadatos traen dos o más artistas juntos ("Alyona Yarushina, Bryan Adams", "Luis Miguel feat. Armando Manzanero"), la ficha se crea con el PRIMER nombre. No se corta por «y», «&», «con» ni «with» (hay grupos con esos nombres dentro: "Beto Zabala y Su Conjunto"). ¿Fichas dobles antiguas? Se fusionan con `php api/maintenance.php stats:normalizar` (idempotente).
 - **Escritor único (v0.1.9.1)**: la base la crea y la escribe SOLO el cron del servidor (CLI); la web solo lee. La reconciliación automática recupera los pases que el respaldo del navegador dejó en el historial.
 - La pestaña **Música** abre la ficha DENTRO de la app (v0.1.10): misma vista sin recargar — **la radio jamás se interrumpe** y el mini-reproductor sigue visible. El enlace real a `artista.php` se conserva: Ctrl/⌘+clic abre la página directa en pestaña nueva, y el deep-link `#artista=slug` funciona con atrás/adelante del navegador.
+- **v0.1.12 — Listas DESCENDENTES**: en las últimas canciones la reproducción MÁS RECIENTE sale primero y la más antigua queda abajo (página directa, vista interna y JSON).
+- **v0.1.12 — Pastillas de género MÁS GRANDES y CLICABLES**: abren la ficha del género (`genero.php?g=slug`), dentro de la app sin cortar la radio.
 
 ### Qué muestra la ficha
 
 | Sección | Contenido |
 |---|---|
-| Cabecera | Imagen del **primer álbum reproducido** (og:image, 600px, clicable para volver a la radio), nombre, géneros acumulados y enlace **«← Volver a la radio»** (v0.1.11: texto bajo el género, sin píldora) |
-| Estadísticas | Total de reproducciones, **tiempo total de emisión** (legible: días/horas/minutos), primera y última vez en antena |
+| Cabecera | Imagen del **primer álbum reproducido** (og:image, 600px, clicable para volver a la radio), nombre, géneros acumulados (píldoras grandes, clicable al género) y enlace **«← Volver a la radio»** (texto bajo el género, sin píldora) |
+| Estadísticas | Total de reproducciones, **tiempo total de emisión** (legible: días/horas/minutos), **primera vez** y **más reciente** (v0.1.12) |
 | Compartir | WhatsApp, Facebook, X, Telegram, copiar enlace y compartir nativo del móvil — DEBAJO de las estadísticas y ARRIBA del cronológico. **A prueba de bloqueadores** (v0.1.11): botones neutros sin URL en el DOM (la de cada red se construye al hacer clic), así los filtros que ocultan widgets sociales no tienen nada que reconocer |
-| Últimas canciones | Las **150 más recientes en orden cronológico** (la más antigua arriba), con fecha/hora, álbum, género, duración y votos 👍/👎 |
+| Últimas canciones | Las **150 más recientes en orden DESCENDENTE** (v0.1.12: la más reciente arriba), con fecha/hora, álbum, género (enlace al género), duración y votos 👍/👎 |
 | Votos | Los mismos de la radio (cookie anónima): **solo se ve el voto propio, sin conteos públicos** y NO se guardan en la base de datos de fichas (quizá en el futuro) |
 
 ### SEO y buscadores
 
 - Cada ficha lleva `title`, `meta description`, `canonical`, `og:*`, `twitter:*` y **JSON-LD `MusicGroup`**; responde **304** con `ETag`/`Last-Modified` (re-visita barata para los crawlers).
-- `sitemap.php` genera el sitemap **siempre fresco** (portada + todas las fichas, con `lastmod` real). Sin configurar nada: el dominio se deriva de la petición. Decláralo en Google Search Console como `https://tu-dominio.com/sitemap.php`.
+- `sitemap.php` genera el sitemap **siempre fresco** (portada + Top 25 + fichas de artista + fichas de género, con `lastmod` real en **hora de Guatemala −06:00** y `priority`/`changefreq`). Sin configurar nada: el dominio se deriva de la petición. Decláralo en Google Search Console como `https://tu-dominio.com/sitemap.php`.
 - `robots.txt` permite todo el sitio público y bloquea los endpoints de datos y administración.
 - **Umami por artista**: la ficha carga el mismo tracker (pageview por URL) y registra el evento `ficha-visitada` con el slug — cada artista se analiza por separado en el panel.
 
@@ -365,6 +374,42 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 - Las imágenes de fichas son públicas en `api/artist-img/{clave}.jpg` (una por artista, sin GC: no crecen con el número de pases).
 - Si la base de datos no está disponible, **la radio sigue funcionando igual**: el fallo de fichas es silencioso y el cron lo reporta como `Fichas: ERROR` en `--verbose`.
 - La imagen del ARTISTA desde Jellyfin quedará para una implementación futura; la del álbum más reproducido se descartó por coste (miles de imágenes que cambian constantemente).
+
+---
+
+## 🎸 Fichas de género (v0.1.12)
+
+Cada género con al menos una reproducción registrada tiene **su página pública**, derivada de la tabla `pases` AL VUELO (no guarda nada adicional — siempre al día):
+
+```
+https://tu-dominio.com/genero.php?g=cumbia
+```
+
+- **Se llega tocando una pastilla de género** en la ficha de un artista (también las pastillas de género de cada canción y la lista de géneros recientes de otra ficha de género).
+- **Muestra**: estadísticas (reproducciones, tiempo total, artistas distintos, más reciente), las **ÚLTIMAS 10 reproducciones del género** (DESCENDENTES, con el **artista ENLAZADO a su ficha** y votos propios) y la **LISTA DE LOS ÚLTIMOS 10 GÉNEROS EN ANTENA** (cada pastilla abre SU ficha).
+- **Dentro de la app**: la vista interna usa el mismo motor que la ficha de artista (deep-link `#genero=slug`, mini-reproductor visible, radio intacta).
+- **SEO**: og/twitter, JSON-LD, canonical, 304 con ETag y entrada propia en `sitemap.php`.
+- **Slugs**: mismo normalizador que los artistas (sin acentos). Si dos géneros cayeran en el mismo slug, la ficha muestra el MÁS REPRODUCIDO (resolución determinista).
+
+---
+
+## 🏆 Top 25 (v0.1.12)
+
+Una sola ficha con **lo más escuchado en los ÚLTIMOS 12 MESES** — ventana MÓVIL sobre la tabla `pases` (desde = ahora − 365 días): **al cumplir un año, una emisión deja de contar** (pedido del administrador; no se acumula más allá del año y no requiere mantenimiento):
+
+```
+https://tu-dominio.com/top25.php
+```
+
+| Sección | Clic en una fila va a… |
+|---|---|
+| **Los 25 artistas más escuchados** | La ficha del artista |
+| **Las 25 canciones más escuchadas** | La ficha del ARTISTA que la canta |
+| **Los 25 géneros más escuchados** | La ficha del género |
+
+- **Cómo se llega**: las **TRES PASTILLAS** de la pestaña Reproductor (antes del pie de página) — «Top 25 · Artistas», «Top 25 · Canciones» y «Top 25 · Géneros» — abren la vista DENTRO de la app y **caen en SU sección** (scroll automático). Deep-link `#top25` o `#top25=artistas|canciones|generos`.
+- **Estadísticas de cabecera**: reproducciones, artistas, canciones y géneros distintos de la ventana.
+- **SEO**: og/twitter, JSON-LD, canonical, entrada en `sitemap.php` con lastmod de la última emisión.
 
 ---
 
@@ -378,9 +423,11 @@ Además de las visitas, la web registra **eventos anónimos** en tu panel de Uma
 |---|---|---|
 | `radio-play` | Clic en el botón play del reproductor | — |
 | `radio-stop` | Clic en el botón detener | — |
-| `voto` | Clic en 👍/👎 (reproductor, historial o ficha de artista) | `valor` = like / dislike / remove (clic repetido anula) · `origen` = reproductor / historial / ficha · `cancion` = «Artista - Título» |
-| `pestana-cambiada` | Cambio de vista en las pestañas de la app (v0.1.8) | `vista` = reproductor / canciones / programacion (re-tocar la vista activa no cuenta; restaurar el hash al cargar tampoco) |
+| `voto` | Clic en 👍/👎 (reproductor, historial o ficha de artista/género) | `valor` = like / dislike / remove (clic repetido anula) · `origen` = reproductor / historial / ficha · `cancion` = «Artista - Título» |
+| `pestana-cambiada` | Cambio de vista en las pestañas de la app (v0.1.8) | `vista` = reproductor / musica / programas (v0.1.12; re-tocar la vista activa no cuenta; restaurar el hash al cargar tampoco) |
 | `ficha-visitada` | Visita a una ficha de artista (v0.1.9 página directa; v0.1.10 también desde la vista interna) | `artista` = slug de la ficha (p. ej. `los-chiles-verdes`); además el pageview de la URL ya separa cada artista |
+| `genero-visitado` | Visita a una ficha de género (v0.1.12: página directa y vista interna) | `genero` = slug del género (p. ej. `cumbia`) |
+| `top25-visitada` | Visita a la ficha del Top 25 (v0.1.12) | — |
 | `programacion-dia` | Cambio de día en las pestañas de Programación | `dia` = Lunes … Domingo (re-tocar el día activo no cuenta) |
 | `avisos-guardado` | Botón Activar/Guardar del panel de avisos push | `franjas` = noche / manana / tarde / all / none (CSV) |
 | `avisos-desactivado` | Desactivación de los avisos con un toque | — |
@@ -399,6 +446,13 @@ Detalles a tener en cuenta:
 ### Falta el CSS o algún asset (404)
 - El ZIP debe extraerse **dentro** de la carpeta destino (`~/public_html/` en producción): comprueba que exista `assets/css/app.css`
 - Tras actualizar archivos, haz **Ctrl+F5** (el service worker renueva la caché con el nuevo `CACHE_NAME`)
+
+### Cambié un texto, el CSS o un PHP y NO se ve reflejado
+- **CSS y JS precacheados**: el service worker sirve `assets/css/app.css` y `assets/js/app.js` de su caché hasta que `CACHE_NAME` cambie en `sw.js`. Si editas cualquiera de los dos archivos, **sube también el `sw.js` con la versión bumped** (v17 → v18…). Regla de oro: cualquier cambio en `assets/` = bump del SW en el mismo despliegue.
+- **El CSS es COMPILADO**: `assets/css/app.css` se genera desde `cssbuild/input.css` (Tailwind v4). Para retoques pequeños, edita el bloque personalizado AL FINAL de `app.css` (y espeja el cambio en `input.css` para el próximo build). Para un build completo: `npx @tailwindcss/cli -i cssbuild/input.css -o assets/css/app.css --minify`.
+- **Un mismo texto puede vivir en varios sitios**: los textos de la ficha están en `artista.php` (página directa), en `assets/js/app.js` (vista interna del SPA, funciones `renderFicha`/`renderGenero`/`renderTop25`) y a veces en `api/*-data.php` (JSON). Si cambias solo uno, la otra vista seguirá mostrando el viejo.
+- **PHP sin caché**: los `.php` se ejecutan en cada visita (no se precachean); si un cambio en PHP no se ve, es que editaste OTRO archivo (o falta subirlo).
+- Guía completa paso a paso: **TUTORIAL DE EDICIÓN** (PDF en la release, con el mapa archivo→pantalla y la lista de textos por archivo).
 
 ### El historial no se actualiza
 - Verifica que el cron esté programado y apunte a `api/cron-update.php`

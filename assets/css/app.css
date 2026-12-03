@@ -205,3 +205,96 @@
 .md\:p-7{padding:1.75rem}
 .md\:text-4xl{font-size:2.25rem;line-height:2.5rem}
 }
+
+/* ════════════════════════════════════════════════════════════════
+   v0.1.12 — Pastillas de género MÁS GRANDES y clicable
+   La pastilla del género en la ficha de artista es un ENLACE a la
+   ficha del género (genero.php?g=slug) y va visiblemente mayor que
+   las pastillas pequeñas de las filas (pedido del administrador).
+   Los colores los aporta .pill / .pill-soft (claro/oscuro).
+   ════════════════════════════════════════════════════════════════ */
+.pill-genero {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 600;
+  padding: 0.35rem 0.9rem;
+  border-radius: 9999px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform .2s ease, filter .2s ease;
+}
+.pill-genero:hover,
+.pill-genero:focus-visible { transform: translateY(-1px); filter: brightness(0.97); }
+.dark .pill-genero:hover,
+.dark .pill-genero:focus-visible { filter: brightness(1.35); }
+/* La pastilla de género de las filas (pill-soft) también es enlace */
+a.pill-soft { text-decoration: none; }
+
+/* ── v0.1.12 — Pastillas del Top 25 (Reproductor, antes del pie) ── */
+.top25-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
+  border: 1px solid oklch(92.8% .006 264.531);
+  background-color: oklch(98.5% .002 247.839);
+  color: oklch(21% .034 264.665);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all .2s ease;
+}
+.top25-pill:hover,
+.top25-pill:focus-visible {
+  background-image: linear-gradient(to bottom right, #000080, #0000b3);
+  border-color: transparent;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.dark .top25-pill {
+  background-color: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .1);
+  color: #ffffff;
+}
+.dark .top25-pill:hover,
+.dark .top25-pill:focus-visible {
+  background-image: linear-gradient(to bottom right, #000080, #0000b3);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+/* ── v0.1.12 — Filas del Top 25 (posición y conteo) ── */
+.top25-pos {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background-image: linear-gradient(to bottom right, #000080, #0000b3);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  font-family: 'Poppins', sans-serif;
+}
+.top25-conteo {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: oklch(55.1% .027 264.364);
+  white-space: nowrap;
+}
+.dark .top25-conteo { color: oklch(70.7% .022 261.325); }
+.top25-link { display: block; text-decoration: none; }
+.top25-link:hover p { color: #0000b3; }
+.dark .top25-link:hover p { color: #7ea2ff; }
+
+/* Utilidad nueva usada por top25.php y la vista interna del Top 25
+   (misma mecánica del bloque de utilidades de v0.1.9) */
+@media (min-width: 768px) {
+  .md\:text-base { font-size: 1rem; line-height: 1.5rem; }
+}

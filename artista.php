@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================
- *  Que Chilero Radio — Ficha pública de artista (v0.1.11)
+ *  Que Chilero Radio — Ficha pública de artista (v0.1.12)
  * ============================================================
  *  Cada artista con reproducciones registradas tiene SU página:
  *
@@ -14,9 +14,12 @@
  *      (og:image descargada al nacer la ficha).
  *    - Primera y última reproducción, total de reproducciones y
  *      tiempo total de emisión (legible).
- *    - Las ÚLTIMAS 150 canciones en orden cronológico, con votos
- *      👍/👎 propios (sin conteos públicos: no son datos del
- *      servidor, cada visitante solo ve el suyo).
+ *    - Las ÚLTIMAS 150 canciones en orden DESCENDENTE (v0.1.12:
+ *      la más reciente primero), con votos 👍/👎 propios (sin
+ *      conteos públicos: no son datos del servidor, cada visitante
+ *      solo ve el suyo).
+ *    - Pastillas de género MÁS GRANDES y CLICABLES (v0.1.12):
+ *      abren la ficha del género (genero.php?g=slug).
  *    - Botones para compartir en redes (WhatsApp, Facebook, X,
  *      Telegram, copiar y compartir nativo en móvil).
  *    - Umami: cada ficha se mide por separado (pageview de la URL
@@ -171,7 +174,10 @@ $descripcion = "Escucha a {$nombre} en Que Chilero Radio: {$reproducciones} " . 
 // al JS por data-attributes; las URL de las redes NO van al HTML
 // (las construye ficha.js al hacer clic, fuera del alcance de los
 // filtros que ocultaban widgets sociales).
-$shareAttrs = 'data-share-nombre="' . h($nombre) . '" data-share-url="' . h($canonical) . '"';
+// v0.1.12: el TEXTO del compartir viaja también en data-share-texto
+// (ficha.js lo usa tal cual: cada tipo de ficha redacta el suyo).
+$shareAttrs = 'data-share-nombre="' . h($nombre) . '" data-share-url="' . h($canonical) . '"'
+    . ' data-share-texto="Escucha a ' . h($nombre) . ' en Que Chilero Radio — Tu música, tu onda"';
 
 $jsonld = json_encode([
     '@context'    => 'https://schema.org',
@@ -278,16 +284,16 @@ $jsonld = json_encode([
             </div>
 
             <div class="flex-1 text-center md:text-left min-w-0">
-              <p class="text-sm font-medium mb-1 text-brand-accent">
-                <i class="fas fa-record-vinyl mr-1"></i>
-                Artista en antena
-              </p>
+              <!-- v0.1.12: fuera el texto «Artista en antena» (pedido del
+                   administrador) — el nombre abre la ficha por sí solo. -->
               <h1 class="text-2xl md:text-4xl font-bold font-['Poppins'] text-brand mb-2"><?php echo h($nombre); ?></h1>
 
               <?php if ($generos) { ?>
+              <!-- v0.1.12: pastillas de género MÁS GRANDES (pill-genero)
+                   y CLICABLES: abren la ficha del género. -->
               <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">
                 <?php foreach (array_slice($generos, 0, 6) as $g) { ?>
-                <span class="text-xs px-2 py-0.5 rounded-full pill"><?php echo h($g); ?></span>
+                <a href="./genero.php?g=<?php echo h(qcrStatsSlugDeGenero((string)$g)); ?>" class="pill pill-genero"><?php echo h($g); ?></a>
                 <?php } ?>
               </div>
               <?php } ?>
@@ -316,12 +322,12 @@ $jsonld = json_encode([
           <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
             <i class="fas fa-flag"></i>
             <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h(fechaCorta($primera, $MESES)); ?></p>
-            <p class="ficha-stat-lbl">primera vez en antena</p>
+            <p class="ficha-stat-lbl">primera vez</p>
           </div>
           <div class="ficha-stat rounded-2xl p-4 text-center theme-transition">
             <i class="fas fa-bolt"></i>
             <p class="ficha-stat-num ficha-stat-num-sm"><?php echo h(fechaCorta($ultima, $MESES)); ?></p>
-            <p class="ficha-stat-lbl">última vez en antena</p>
+            <p class="ficha-stat-lbl">más reciente</p>
           </div>
         </section>
 
@@ -343,17 +349,14 @@ $jsonld = json_encode([
           <button id="compartir-nativo" type="button" class="btn-compartir hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
         </section>
 
-        <!-- ═══════════ Últimas canciones (cronológico) ═══════════ -->
+        <!-- ═══════════ Últimas canciones (v0.1.12: DESCENDENTE — la
+             más reciente primero; fuera el texto cronológico que
+             estaba bajo el título, pedido del administrador) ═══════════ -->
         <section>
-          <h3 class="text-xl font-bold font-['Poppins'] mb-1 flex items-center gap-2 text-brand">
+          <h3 class="text-xl font-bold font-['Poppins'] mb-4 flex items-center gap-2 text-brand">
             <i class="fas fa-history"></i>
             Sus últimas canciones
           </h3>
-          <p class="text-sm text-faint mb-4">
-            Últimas <?php echo count($pases); ?> de <?php echo $reproducciones; ?>
-            <?php echo $reproducciones === 1 ? 'reproducción registrada' : 'reproducciones registradas'; ?>
-            en orden cronológico. Los votos son personales: cada oyente ve solo el suyo.
-          </p>
 
           <?php if ($pases) { ?>
           <div class="list-card rounded-2xl overflow-hidden border theme-transition">
@@ -372,7 +375,7 @@ $jsonld = json_encode([
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
                   <?php if ((string)$pase['genero'] !== '') { ?>
-                  <span class="text-xs px-2 py-0.5 rounded-full hidden md:inline-block pill-soft"><?php echo h($pase['genero']); ?></span>
+                  <a href="./genero.php?g=<?php echo h(qcrStatsSlugDeGenero((string)$pase['genero'])); ?>" class="text-xs px-2 py-0.5 rounded-full hidden md:inline-block pill-soft"><?php echo h($pase['genero']); ?></a>
                   <?php } ?>
                   <?php if ((int)$pase['duracion'] > 0) { ?>
                   <span class="text-xs px-2 py-0.5 rounded-full hidden md:inline pill-soft"><i class="fas fa-clock mr-1 text-[10px]"></i><?php echo h(date('i:s', (int)$pase['duracion'])); ?></span>

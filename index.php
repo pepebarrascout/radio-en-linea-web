@@ -10,10 +10,15 @@
  *   - Portadas del historial + votos 👍/👎 (api/vote.php)
  *   - Pestañas internas + mini-reproductor inferior (v0.1.8):
  *     navegar jamás interrumpe la reproducción — el <audio> vive
- *     FUERA de los paneles y las pestañas solo alternan clases
- *   - Fichas de artista (v0.1.9): cada artista con reproducciones
- *     registradas tiene su página pública (artista.php) con las
- *     últimas 150 canciones cronológicas, estadísticas y votos
+ *     FUERA de los paneles y las pestañas solo alternan clases.
+ *     v0.1.12: «Programación» pasa a «Programas» y los slugs de
+ *     todas las pestañas corresponden a su texto (#reproductor,
+ *     #musica, #programas — compatibles los hashes antiguos)
+ *   - Fichas de artista (v0.1.9), de género y Top 25 (v0.1.12):
+ *     cada artista, género y el Top 25 de los últimos 12 meses
+ *     tienen página pública (artista.php / genero.php / top25.php);
+ *     dentro de la app se abren como vistas internas sin cortar
+ *     la radio. Tres pastillas en Reproductor llevan al Top 25
  *
  *  La lógica dinámica vive en assets/js/app.js
  * ============================================================
@@ -88,14 +93,16 @@
       <!-- ═══════════ Pestañas de la app (v0.1.8) ═══════════
            Navegación interna SIN recargar la página: solo alterna
            la clase .hidden de los paneles (el audio nunca se toca).
-           El hash de la URL refleja la vista (#canciones,
-           #programacion) para poder enlazar una sección concreta. -->
+           El hash de la URL refleja la vista y CORRESPONDE al texto
+           de cada pestaña (v0.1.12: #reproductor, #musica,
+           #programas); los hashes antiguos (#canciones,
+           #programacion) siguen funcionando. -->
       <nav id="app-tabs" class="app-tabs-wrap" aria-label="Secciones de la app">
         <div class="max-w-7xl mx-auto px-4">
           <div class="app-tabs-row" role="tablist">
             <button id="tab-btn-reproductor" class="app-tab app-tab-selected" type="button" role="tab" aria-selected="true" aria-controls="panel-reproductor" data-tab="reproductor"><i class="fas fa-play"></i><span>Reproductor</span></button>
-            <button id="tab-btn-canciones" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-canciones" data-tab="canciones"><i class="fas fa-music"></i><span>Música</span></button>
-            <button id="tab-btn-programacion" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-programacion" data-tab="programacion"><i class="fas fa-calendar-alt"></i><span>Programación</span></button>
+            <button id="tab-btn-musica" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-musica" data-tab="musica"><i class="fas fa-music"></i><span>Música</span></button>
+            <button id="tab-btn-programas" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-programas" data-tab="programas"><i class="fas fa-calendar-alt"></i><span>Programas</span></button>
           </div>
         </div>
       </nav>
@@ -190,10 +197,21 @@
           </div>
         </section>
 
+        <!-- ═══════════ Pastillas hacia el Top 25 (v0.1.12) ═══════════
+             Antes del pie de página (pedido del administrador): tres
+             pastillas que abren la ficha del Top 25 DENTRO de la app
+             (sin recargar: la radio sigue) y caen en la sección que
+             la pastilla nombra. app.js escucha data-top25. -->
+        <section class="top25-pills flex flex-wrap items-center justify-center md:justify-start gap-2" aria-label="Ir al Top 25">
+          <button type="button" class="top25-pill" data-top25="artistas"><i class="fas fa-trophy mr-1 text-xs"></i>Top 25 · Artistas</button>
+          <button type="button" class="top25-pill" data-top25="canciones"><i class="fas fa-trophy mr-1 text-xs"></i>Top 25 · Canciones</button>
+          <button type="button" class="top25-pill" data-top25="generos"><i class="fas fa-trophy mr-1 text-xs"></i>Top 25 · Géneros</button>
+        </section>
+
         </div><!-- /panel-reproductor -->
 
-        <!-- ═══════════ Panel: Últimas canciones ═══════════ -->
-        <div id="panel-canciones" class="hidden" role="tabpanel" aria-labelledby="tab-btn-canciones">
+        <!-- ═══════════ Panel: Últimas canciones (Música) ═══════════ -->
+        <div id="panel-musica" class="hidden" role="tabpanel" aria-labelledby="tab-btn-musica">
         <section id="history-section">
           <h3 class="text-xl font-bold font-['Poppins'] mb-4 flex items-center gap-2 text-brand">
             <i class="fas fa-history"></i>
@@ -209,10 +227,10 @@
             <p>Aún no hay canciones registradas. En cuanto suene la primera aparecerá aquí.</p>
           </div>
         </section>
-        </div><!-- /panel-canciones -->
+        </div><!-- /panel-musica -->
 
-        <!-- ═══════════ Panel: Programación semanal ═══════════ -->
-        <div id="panel-programacion" class="hidden" role="tabpanel" aria-labelledby="tab-btn-programacion">
+        <!-- ═══════════ Panel: Programas ═══════════ -->
+        <div id="panel-programas" class="hidden" role="tabpanel" aria-labelledby="tab-btn-programas">
         <section>
           <h3 class="text-xl font-bold font-['Poppins'] mb-4 flex items-center gap-2 text-brand">
             <i class="fas fa-calendar-alt"></i>
@@ -276,20 +294,20 @@
             <div id="schedule-rows" class="divide-y divide-gray-200/30 hidden"></div>
           </div>
         </section>
-        </div><!-- /panel-programacion -->
+        </div><!-- /panel-programas -->
 
-        <!-- ═══════════ Panel: Ficha de artista (v0.1.10) ═══════════
-             La ficha vive DENTRO del SPA (el mismo criterio de las
-             pestañas): tocar un artista en Música muestra la ficha
-             aquí, sin navegar — el <audio> está fuera de los paneles
-             y la radio jamás se interrumpe. El mini-reproductor
-             sigue visible. artista.php sigue existiendo como página
-             directa para SEO y enlaces compartidos; app.js llena
-             #ficha-root con los datos de api/artista-data.php.
-             v0.1.11: sin píldora superior — «Volver a la radio» es
-             un enlace de texto bajo el género y la imagen de la
-             ficha también regresa (los pinta app.js). -->
-        <div id="panel-ficha" class="hidden" role="tabpanel" aria-label="Ficha de artista">
+        <!-- ═══════════ Panel: Vistas internas (v0.1.10 → v0.1.12) ═══════════
+             La ficha de artista, la ficha de género y el Top 25 viven
+             DENTRO del SPA (mismo criterio de las pestañas): tocar un
+             artista / una pastilla de género / una pastilla del Top 25
+             muestra la vista aquí, sin navegar — el <audio> está fuera
+             de los paneles y la radio jamás se interrumpe. El
+             mini-reproductor sigue visible. Las páginas directas
+             (artista.php / genero.php / top25.php) siguen existiendo
+             para SEO y enlaces compartidos; app.js llena #ficha-root
+             con los datos de api/artista-data.php, api/genero-data.php
+             y api/top25-data.php. -->
+        <div id="panel-ficha" class="hidden" role="tabpanel" aria-label="Ficha interna">
           <div id="ficha-root" class="max-w-4xl mx-auto space-y-6"></div>
         </div><!-- /panel-ficha -->
       </main>
@@ -316,10 +334,11 @@
       </footer>
 
       <!-- ═══════════ Mini-reproductor persistente (v0.1.8) ═══════════
-           Barra inferior (opción elegida) visible en las pestañas
-           Canciones y Programación: portada, título, artista y
-           play/pause. Usa los MISMOS handlers que el reproductor
-           grande — el <audio> es uno solo y nadie lo interrumpe. -->
+           Barra inferior visible en Música, Programas y durante las
+           vistas internas (fichas y Top 25): portada, título,
+           artista y play/pause. Usa los MISMOS handlers que el
+           reproductor grande — el <audio> es uno solo y nadie lo
+           interrumpe. -->
       <div id="mini-player" class="mini-player hidden" role="region" aria-label="Mini-reproductor">
         <img id="mini-cover" src="assets/img/icon-192.png" alt="" class="mini-cover" />
         <div class="mini-meta">

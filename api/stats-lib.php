@@ -25,6 +25,14 @@
  *  ficha usan el mismo sistema de siempre (api/vote.php) y solo
  *  muestran el voto del visitante, sin totales.
  *
+ *  ⭐ v0.1.12 — Fichas de GÉNERO y TOP 25 (derivan de pases al
+ *  vuelo, sin escribir nada): genero.php?g=slug con las últimas 10
+ *  reproducciones del género y la lista de los últimos 10 géneros
+ *  en antena; top25.php con los 25 artistas/canciones/géneros más
+ *  escuchados en una ventana MÓVIL de 12 meses. Índice ix_pases_ts
+ *  (solo escritor). Las listas de pases salen DESCENDENTES: la
+ *  reproducción más reciente primero (pedido del administrador).
+ *
  *  ⭐ v0.1.9.1 — ESCRITOR ÚNICO: la base de datos solo la ESCRIBE
  *  el cron del servidor (CLI). Las páginas web (artista.php,
  *  sitemap, enlaces del historial) la LEEN y jamás crean ni
@@ -193,6 +201,14 @@ function qcrStatsDb(bool $forWrite = false): ?PDO
             )'
         );
         $db->exec('CREATE INDEX IF NOT EXISTS ix_pases_artista_ts ON pases (artista, ts)');
+        // v0.1.12: índice de TIEMPO para las consultas por ventana
+        // (Top 25 de los últimos 12 meses, géneros recientes). Solo el
+        // ESCRITOR lo garantiza — en una BD ya existente la web jamás
+        // crea nada (escritor único): el cron lo añade en su primera
+        // pasada tras el despliegue, sin ningún paso manual.
+        if ($forWrite) {
+            $db->exec('CREATE INDEX IF NOT EXISTS ix_pases_ts ON pases (ts)');
+        }
         $schemaOk = true;
     } catch (Throwable $e) {
         if ($forWrite) {
@@ -695,7 +711,8 @@ function qcrStatsLinksDeArtistas(array $artistas): array
 /**
  * Datos completos de una ficha para artista.php:
  * ['artista' => fila completa, 'pases' => últimas 150 en orden
- *  CRONOLÓGICO (más antigua arriba)]. Null si no existe.
+ *  DESCENDENTE (v0.1.12: el más RECIENTE primero, el más antiguo
+ *  abajo — pedido del administrador)]. Null si no existe.
  */
 function qcrStatsFichaPorSlug(string $slug): ?array
 {
@@ -722,7 +739,9 @@ function qcrStatsFichaPorSlug(string $slug): ?array
              FROM pases WHERE artista = ? ORDER BY ts DESC, id DESC LIMIT ' . FICHA_MAX_PASES
         );
         $st->execute([(string)$artista['clave']]);
-        $pases = array_reverse($st->fetchAll());   // cronológico: antiguo → nuevo
+        // v0.1.12: DESCENDENTE — la reproducción más reciente sale
+        // primero y la más antigua queda abajo.
+        $pases = $st->fetchAll();
 
         return ['artista' => $artista, 'pases' => $pases];
     } catch (Throwable $e) {
@@ -1012,6 +1031,362 @@ function qcrStatsNormalizarArtistas(): array
     }
 
     return $res;
+}
+
+// ── Géneros musicales (v0.1.12) ──────────────────────────────
+//
+// Las fichas de género se DERIVAN de la tabla pases en el momento
+// de la lectura (nada adicional que escribir): cada pase ya trae su
+// género tal como llega de Jellyfin, así que los agregados por
+// género están siempre al día sin tocar el cron.
+
+// Reproducciones mostradas en la ficha de género (las ÚLTIMAS)
+define('FICHA_GENERO_MAX_PASES', 10);
+
+// Géneros en la lista «últimos géneros en antena» de la ficha
+define('GENEROS_RECIENTES_LIMITE', 10);
+
+// ── Top 25 (v0.1.12) ─────────────────────────────────────────
+//
+// Los 25 artistas / canciones / géneros MÁS ESCUCHADOS en una
+// ventana MÓVIL de los últimos 12 meses: solo cuentan los pases
+// con ts >= ahora - 365 días. Nada se acumula más allá del año
+// (pedido del administrador) — se recalcula al vuelo desde pases,
+// así que la ventana «se desliza» sola con el paso de los días.
+
+define('TOP25_LIMITE', 25);
+define('TOP25_VENTANA_SEGUNDOS', 365 * 86400);   // 12 meses
+
+/**
+ * Slug de URL para un género (mismo normalizador que los artistas,
+ * con palabra de reserva 'genero' si el nombre es inutilizable).
+ */
+function qcrStatsSlugDeGenero(string $genero): string
+{
+    $g = trim($genero);
+    if ($g === '') {
+        return 'genero';
+    }
+    $slug = qcrStatsSlug($g);
+    return $slug === 'artista' ? 'genero' : $slug;
+}
+
+/**
+ * Agregados de TODOS los géneros con al menos un pase:
+ * [nombre_genero => ['c'=>pases, 's'=>segundos, 'a'=>artistas
+ *  distintos, 'p1'=>primera, 'p2'=>última]] — UNA consulta.
+ */
+function qcrStatsAgregadosGeneros(): array
+{
+    $db = qcrStatsDb();
+    if (!$db) {
+        return [];
+    }
+    try {
+        $st = $db->query(
+            "SELECT genero, COUNT(*) AS c, COALESCE(SUM(duracion), 0) AS s,
+                    COUNT(DISTINCT artista) AS a, MIN(ts) AS p1, MAX(ts) AS p2
+             FROM pases WHERE genero <> '' GROUP BY genero"
+        );
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $out[(string)$r['genero']] = [
+                'c'  => (int)$r['c'],
+                's'  => (int)$r['s'],
+                'a'  => (int)$r['a'],
+                'p1' => (int)$r['p1'],
+                'p2' => (int)$r['p2'],
+            ];
+        }
+        return $out;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Mapa slug → nombre de género. Dos géneros distintos pueden caer
+ * en el mismo slug («R&B» y «R n B»): la resolución es DETERMINISTA
+ * — gana el de MÁS reproducciones y, en empate, el alfabéticamente
+ * primero. Así genero.php?g=slug siempre muestra el mismo género
+ * mientras no cambien los conteos.
+ */
+function qcrStatsMapaSlugsGeneros(?array $agregados = null): array
+{
+    if ($agregados === null) {
+        $agregados = qcrStatsAgregadosGeneros();
+    }
+    $porSlug = [];
+    foreach ($agregados as $nombre => $ag) {
+        $porSlug[qcrStatsSlugDeGenero($nombre)][] = ['nombre' => $nombre, 'c' => $ag['c']];
+    }
+    $mapa = [];
+    foreach ($porSlug as $slug => $candidatos) {
+        usort($candidatos, static function ($x, $y) {
+            if ($y['c'] !== $x['c']) {
+                return $y['c'] - $x['c'];
+            }
+            return strcmp($x['nombre'], $y['nombre']);
+        });
+        $mapa[$slug] = $candidatos[0]['nombre'];
+    }
+    return $mapa;
+}
+
+/**
+ * Ficha de un género para genero.php / genero-data.php:
+ *   genero, slug, reproducciones, segundos, artistas (únicos),
+ *   primera, ultima, pases (ÚLTIMAS 10, DESCENDENTE, con el artista
+ *   resuelto — nombre y slug — para enlazar su ficha) y recientes
+ *   (los últimos 10 géneros en antena, para la lista de la ficha).
+ * Null si el slug no corresponde a ningún género (404).
+ */
+function qcrStatsFichaGenero(string $slug): ?array
+{
+    $slug = trim($slug);
+    if ($slug === '' || !preg_match('/^[a-z0-9-]{1,100}$/', $slug)) {
+        return null;
+    }
+
+    $db = qcrStatsDb();
+    if (!$db) {
+        return null;
+    }
+
+    try {
+        $agregados = qcrStatsAgregadosGeneros();
+        if ($agregados === []) {
+            return null;
+        }
+        $mapa = qcrStatsMapaSlugsGeneros($agregados);
+        if (!isset($mapa[$slug])) {
+            return null;
+        }
+        $genero = $mapa[$slug];
+        $ag = $agregados[$genero];
+
+        // Últimas 10 reproducciones del género (reciente → antiguo).
+        // LEFT JOIN con artistas: cada fila lleva el nombre y el slug
+        // de la ficha del artista que la cantó (clic → ficha).
+        $st = $db->prepare(
+            'SELECT p.titulo, p.album, p.duracion, p.ts, p.itemid,
+                    a.nombre AS artista, a.slug AS artista_slug
+             FROM pases p LEFT JOIN artistas a ON a.clave = p.artista
+             WHERE p.genero = ?
+             ORDER BY p.ts DESC, p.id DESC
+             LIMIT ' . FICHA_GENERO_MAX_PASES
+        );
+        $st->execute([$genero]);
+        $pases = [];
+        foreach ($st->fetchAll() as $r) {
+            $pases[] = [
+                'titulo'       => (string)$r['titulo'],
+                'album'        => (string)$r['album'],
+                'duracion'     => (int)$r['duracion'],
+                'ts'           => (int)$r['ts'],
+                'itemid'       => (string)$r['itemid'],
+                'artista'      => (string)($r['artista'] ?? ''),
+                'artista_slug' => (string)($r['artista_slug'] ?? ''),
+            ];
+        }
+
+        return [
+            'genero'         => $genero,
+            'slug'           => $slug,
+            'reproducciones' => $ag['c'],
+            'segundos'       => $ag['s'],
+            'artistas'       => $ag['a'],
+            'primera'        => $ag['p1'],
+            'ultima'         => $ag['p2'],
+            'pases'          => $pases,
+            'recientes'      => qcrStatsGenerosRecientes(GENEROS_RECIENTES_LIMITE),
+        ];
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * Los ÚLTIMOS géneros en antena (ordenados por su pase más reciente):
+ * [ ['nombre','slug','reproducciones','ultima'], … ] — la «lista de
+ * los últimos 10 géneros musicales» de la ficha de género.
+ */
+function qcrStatsGenerosRecientes(int $limite = GENEROS_RECIENTES_LIMITE): array
+{
+    $db = qcrStatsDb();
+    if (!$db) {
+        return [];
+    }
+    try {
+        $st = $db->query(
+            "SELECT genero, COUNT(*) AS c, MAX(ts) AS u FROM pases
+             WHERE genero <> '' GROUP BY genero
+             ORDER BY u DESC, c DESC LIMIT " . max(1, $limite)
+        );
+        $out = [];
+        foreach ($st->fetchAll() as $r) {
+            $nombre = (string)$r['genero'];
+            $out[] = [
+                'nombre'         => $nombre,
+                'slug'           => qcrStatsSlugDeGenero($nombre),
+                'reproducciones' => (int)$r['c'],
+                'ultima'         => (int)$r['u'],
+            ];
+        }
+        return $out;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Filas de GÉNERO para el sitemap: ['slug', 'ultima'] — deduplicadas
+ * por slug con el mismo criterio de la ficha (gana el más reproducido).
+ * Null si no hay base de datos disponible.
+ */
+function qcrStatsFilasSitemapGeneros(): ?array
+{
+    $db = qcrStatsDb();
+    if (!$db) {
+        return null;
+    }
+    try {
+        $agregados = qcrStatsAgregadosGeneros();
+        $mapa = qcrStatsMapaSlugsGeneros($agregados);
+        $out = [];
+        foreach ($mapa as $slug => $nombre) {
+            $out[] = ['slug' => $slug, 'ultima' => (int)$agregados[$nombre]['p2']];
+        }
+        usort($out, static function ($x, $y) {
+            return $y['ultima'] <=> $x['ultima'];
+        });
+        return $out;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * Datos del TOP 25 para top25.php / top25-data.php: los 25 artistas,
+ * las 25 canciones y los 25 géneros más escuchados en los últimos
+ * 12 meses (ventana móvil sobre pases; nada se acumula más allá del
+ * año). Null si no hay base de datos disponible.
+ *
+ *   artistas  → [ ['nombre','slug','reproducciones','ultima'], … ]
+ *     clic → ficha del artista.
+ *   canciones → [ ['titulo','artista','artista_slug','reproducciones'], … ]
+ *     clic → ficha del artista que la canta (pedido del administrador).
+ *     El título mostrado es el del pase más reciente del grupo
+ *     (SQLite: la columna suelta acompaña al MAX(ts)).
+ *   generos   → [ ['nombre','slug','reproducciones'], … ]
+ *     clic → ficha del género.
+ *   resumen   → pases / artistas / canciones / géneros distintos de
+ *     la ventana (estadísticas de cabecera).
+ */
+function qcrStatsTop25(): ?array
+{
+    $db = qcrStatsDb();
+    if (!$db) {
+        return null;
+    }
+
+    try {
+        $desde = time() - TOP25_VENTANA_SEGUNDOS;
+
+        // ── Top 25 artistas ──
+        $st = $db->prepare(
+            'SELECT p.artista, a.nombre, a.slug, COUNT(*) AS c, MAX(p.ts) AS u
+             FROM pases p LEFT JOIN artistas a ON a.clave = p.artista
+             WHERE p.ts >= ?
+             GROUP BY p.artista
+             ORDER BY c DESC, a.nombre ASC
+             LIMIT ' . TOP25_LIMITE
+        );
+        $st->execute([$desde]);
+        $artistas = [];
+        foreach ($st->fetchAll() as $r) {
+            $nombre = (string)($r['nombre'] ?? '');
+            if ($nombre === '') {
+                continue;   // sin ficha (no debería pasar): sin enlace, fuera
+            }
+            $artistas[] = [
+                'nombre'         => $nombre,
+                'slug'           => (string)($r['slug'] ?? ''),
+                'reproducciones' => (int)$r['c'],
+                'ultima'         => (int)$r['u'],
+            ];
+        }
+
+        // ── Top 25 canciones (grupo = artista + clave de canción) ──
+        $st = $db->prepare(
+            'SELECT p.titulo, MAX(p.ts) AS u, a.nombre, a.slug, COUNT(*) AS c
+             FROM pases p LEFT JOIN artistas a ON a.clave = p.artista
+             WHERE p.ts >= ?
+             GROUP BY p.artista, p.cancion
+             ORDER BY c DESC, u DESC
+             LIMIT ' . TOP25_LIMITE
+        );
+        $st->execute([$desde]);
+        $canciones = [];
+        foreach ($st->fetchAll() as $r) {
+            $nombre = (string)($r['nombre'] ?? '');
+            if ($nombre === '') {
+                continue;
+            }
+            $canciones[] = [
+                'titulo'         => (string)$r['titulo'],
+                'artista'        => $nombre,
+                'artista_slug'   => (string)($r['slug'] ?? ''),
+                'reproducciones' => (int)$r['c'],
+            ];
+        }
+
+        // ── Top 25 géneros ──
+        $st = $db->prepare(
+            "SELECT genero, COUNT(*) AS c FROM pases
+             WHERE ts >= ? AND genero <> ''
+             GROUP BY genero ORDER BY c DESC, genero ASC
+             LIMIT " . TOP25_LIMITE
+        );
+        $st->execute([$desde]);
+        $generos = [];
+        foreach ($st->fetchAll() as $r) {
+            $nombre = (string)$r['genero'];
+            $generos[] = [
+                'nombre'         => $nombre,
+                'slug'           => qcrStatsSlugDeGenero($nombre),
+                'reproducciones' => (int)$r['c'],
+            ];
+        }
+
+        // ── Resumen de la ventana (cabecera de la ficha) ──
+        $st = $db->prepare(
+            'SELECT COUNT(*) AS p, COUNT(DISTINCT artista) AS a,
+                    COUNT(DISTINCT cancion) AS c
+             FROM pases WHERE ts >= ?'
+        );
+        $st->execute([$desde]);
+        $resumen = $st->fetch();
+        $st = $db->prepare("SELECT COUNT(DISTINCT genero) FROM pases WHERE ts >= ? AND genero <> ''");
+        $st->execute([$desde]);
+        $generosDistintos = (int)$st->fetchColumn();
+
+        return [
+            'desde'    => $desde,
+            'hasta'    => time(),
+            'artistas' => $artistas,
+            'canciones' => $canciones,
+            'generos'  => $generos,
+            'resumen'  => [
+                'pases'     => (int)($resumen['p'] ?? 0),
+                'artistas'  => (int)($resumen['a'] ?? 0),
+                'canciones' => (int)($resumen['c'] ?? 0),
+                'generos'   => $generosDistintos,
+            ],
+        ];
+    } catch (Throwable $e) {
+        return null;
+    }
 }
 
 // ── Diagnóstico (para maintenance.php) ───────────────────────
