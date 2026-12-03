@@ -1187,22 +1187,39 @@
 
   /** Botones de compartir (los mismos de la ficha directa), con la
    *  URL CANÓNICA de artista.php — compartir sigue entregando la
-   *  página SEO aunque la vista sea interna. */
+   *  página SEO aunque la vista sea interna.
+   *
+   *  v0.1.11: NI las clases ni las URL viven en el DOM (compartir
+   *  era invisible en el escritorio del administrador: un filtro
+   *  de contenido los ocultaba por nombre/href al verlos aparecer).
+   *  Botones neutros (data-red) y URL construida SOLO al hacer
+   *  clic: para cualquier bloqueador son botones cualesquiera. */
   function fichaShareHtml(f) {
-    var text = 'Escucha a ' + f.nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
-    var u = encodeURIComponent(f.url);
-    var t = encodeURIComponent(text);
     return '' +
-      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp" href="https://wa.me/?text=' + t + '%20' + u + '"><i class="fab fa-whatsapp"></i></a>' +
-      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook" href="https://www.facebook.com/sharer/sharer.php?u=' + u + '"><i class="fab fa-facebook"></i></a>' +
-      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X" href="https://twitter.com/intent/tweet?text=' + t + '&url=' + u + '"><i class="fab fa-x-twitter"></i></a>' +
-      '<a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram" href="https://t.me/share/url?url=' + u + '&text=' + t + '"><i class="fab fa-telegram"></i></a>' +
-      '<button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>' +
-      '<button id="share-native" type="button" class="share-btn' + (navigator.share ? '' : ' hidden') + '" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>';
+      '<button type="button" class="btn-compartir" data-red="whatsapp" aria-label="Compartir por WhatsApp"><i class="fab fa-whatsapp"></i></button>' +
+      '<button type="button" class="btn-compartir" data-red="facebook" aria-label="Compartir en Facebook"><i class="fab fa-facebook"></i></button>' +
+      '<button type="button" class="btn-compartir" data-red="x" aria-label="Compartir en X"><i class="fab fa-x-twitter"></i></button>' +
+      '<button type="button" class="btn-compartir" data-red="telegram" aria-label="Compartir por Telegram"><i class="fab fa-telegram"></i></button>' +
+      '<button id="compartir-copiar" type="button" class="btn-compartir" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>' +
+      '<button id="compartir-nativo" type="button" class="btn-compartir' + (navigator.share ? '' : ' hidden') + '" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>';
+  }
+
+  /** URL de cada red, construida AL HACER CLIC (nunca en el DOM). */
+  function compartirUrl(red, nombre, url) {
+    var text = 'Escucha a ' + nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
+    var u = encodeURIComponent(url);
+    var t = encodeURIComponent(text);
+    switch (red) {
+      case 'whatsapp':  return 'https://wa.me/?text=' + t + '%20' + u;
+      case 'facebook':  return 'https://www.facebook.com/sharer/sharer.php?u=' + u;
+      case 'x':         return 'https://twitter.com/intent/tweet?text=' + t + '&url=' + u;
+      case 'telegram':  return 'https://t.me/share/url?url=' + u + '&text=' + t;
+      default:          return '';
+    }
   }
 
   function initFichaShare(f) {
-    var copy = $('share-copy');
+    var copy = $('compartir-copiar');
     if (copy) {
       copy.addEventListener('click', function () {
         var done = function () {
@@ -1224,7 +1241,7 @@
         }
       });
     }
-    var native = $('share-native');
+    var native = $('compartir-nativo');
     if (native && navigator.share) {
       native.classList.remove('hidden');
       native.addEventListener('click', function () {
@@ -1235,6 +1252,15 @@
         }).catch(function () { /* el usuario canceló: normal */ });
       });
     }
+    // Redes: URL construida aquí, dentro del clic
+    $('ficha-root').querySelectorAll('.btn-compartir[data-red]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var url = compartirUrl(btn.getAttribute('data-red'), f.nombre, f.url);
+        if (url !== '') {
+          window.open(url, '_blank', 'noopener');
+        }
+      });
+    });
   }
 
   /** Repinta SOLO las filas de pases (votos actualizados) sin
@@ -1275,19 +1301,25 @@
       ? '<img src="' + esc(f.imagen) + '" alt="Música de ' + esc(f.nombre) + '" class="w-32 h-32 md:w-40 md:h-40 rounded-2xl object-cover shadow-2xl" onerror="this.onerror=null;this.src=\'assets/img/icon-512.png\';">'
       : '<div class="w-32 h-32 md:w-40 md:h-40 rounded-2xl flex items-center justify-center shadow-2xl ficha-portada-vacia"><i class="fas fa-music text-white text-3xl opacity-80"></i></div>';
 
-    var primeraTxt = f.reproducciones === 1
-      ? 'Primera y única reproducción registrada hasta ahora'
-      : 'En antena desde el ' + fechaLargaFicha(f.primera);
+    // v0.1.11: la imagen TAMBIÉN vuelve a la radio (pedido del
+    // administrador); el href de artista.php queda para no-JS.
+    var portada = '<a href="./" data-ficha-volver class="ficha-portada-enlace flex-shrink-0" aria-label="Volver a la radio">' + imagen + '</a>';
+
+    // v0.1.11: donde antes estaba el texto «Primera y única
+    // reproducción registrada hasta ahora / En antena desde el…»
+    // va el ENLACE de «Volver a la radio» (sin píldora).
+    var volverTxt = '<a href="./" data-ficha-volver class="ficha-volver">' +
+      '<i class="fas fa-arrow-left"></i><span>Volver a la radio</span></a>';
 
     root.innerHTML = '' +
       '<section class="player-card rounded-2xl p-5 md:p-7 theme-transition">' +
       '<div class="flex flex-col md:flex-row items-center md:items-start gap-5">' +
-      '<div class="ficha-portada flex-shrink-0">' + imagen + '</div>' +
+      portada +
       '<div class="flex-1 text-center md:text-left min-w-0">' +
       '<p class="text-sm font-medium mb-1 text-brand-accent"><i class="fas fa-record-vinyl mr-1"></i>Artista en antena</p>' +
       '<h1 class="text-2xl md:text-4xl font-bold font-[\u0027Poppins\u0027] text-brand mb-2">' + esc(f.nombre) + '</h1>' +
       genHtml +
-      '<p class="text-sm text-muted mb-4">' + primeraTxt + '</p>' +
+      '<p class="text-sm mb-1">' + volverTxt + '</p>' +
       '</div></div></section>' +
 
       '<section class="grid grid-cols-2 md:grid-cols-4 gap-3">' +
@@ -1298,8 +1330,9 @@
       '</section>' +
 
       // v0.1.10: compartir DEBAJO de las estadísticas y ARRIBA de
-      // «Sus últimas canciones» (pedido del administrador)
-      '<section class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">' +
+      // «Sus últimas canciones» (pedido del administrador).
+      // v0.1.11: sección .ficha-compartir con botones neutros.
+      '<section class="ficha-compartir flex flex-wrap items-center justify-center md:justify-start gap-2">' +
       fichaShareHtml(f) +
       '</section>' +
 
@@ -1462,13 +1495,21 @@
       openFicha(m[1].toLowerCase());
     });
 
-    // «Volver a la radio» (botón estilo pestaña dentro de la ficha)
-    var fichaBack = $('ficha-back');
-    if (fichaBack) {
-      fichaBack.addEventListener('click', function () {
-        cerrarFicha(state.returnTab || 'reproductor');
-      });
-    }
+    // «Volver a la radio» dentro de la ficha (v0.1.11): enlace de
+    // texto bajo el género Y la imagen de la ficha — ambos llevan
+    // data-ficha-volver. Delegación en document: cubre la ficha
+    // interna del SPA (cierra la vista y regresa a la pestaña de
+    // origen; el audio nunca se detuvo) sin tocar artista.php,
+    // cuyo enlace navega de verdad (deja el href intacto).
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var volver = e.target && e.target.closest ? e.target.closest('[data-ficha-volver]') : null;
+      if (!volver) return;
+      if (!state.fichaSlug) return;   // en artista.php el href funciona igual
+      e.preventDefault();
+      cerrarFicha(state.returnTab || 'reproductor');
+    });
 
     // Atrás/adelante del navegador: la vista sigue al hash
     window.addEventListener('popstate', syncVistaDesdeHash);

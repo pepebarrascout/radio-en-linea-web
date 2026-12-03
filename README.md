@@ -29,7 +29,7 @@
 | 📅 **Programación semanal** | Programas por día y horario editando un simple `programacion.json` |
 | 🗳️ **Votos de oyentes** | Like/dislike anónimo (cookie, 1 voto activo por canción, cambiable) |
 | 🗂️ **Pestañas + mini-reproductor** (v0.1.8) | La app se organiza en tres vistas (**Reproductor · Música · Programación**) que viven en la MISMA página: cambiar de pestaña **jamás interrumpe el audio** (no hay recargas). Barra inferior persistente con portada, título, artista y play/pausa en Música y Programación (tarjeta compacta abajo a la derecha en escritorio). Enlaces directos a una vista con `#canciones` y `#programacion`. Historial ampliado de 10 a **15 canciones** y estado vacío amable |
-| 🎤 **Fichas de artista** (v0.1.9) | Cada artista que suena en la radio tiene **SU página pública** (`artista.php?a=slug`): nace con la primera reproducción registrada, acumula total de reproducciones, tiempo total de emisión, géneros, primera/última vez en antena y las **últimas 150 canciones en orden cronológico** con votos. Imagen de la ficha = **del primer álbum reproducido**. Compartir en redes en un toque y SEO completo (og:*, JSON-LD, canonical, sitemap). Sin retroactivo: el histórico empieza desde que se activa la versión. **v0.1.9.1**: la base la escribe solo el cron (escritor único, adiós a los problemas de permisos de www-data) y el cron recupera los pases que dejó el navegador con la reconciliación. **v0.1.10**: la ficha se abre **DENTRO de la app** (mismo criterio que las pestañas: la radio y el mini-reproductor nunca se interrumpen); `artista.php` queda como página directa para SEO y enlaces |
+| 🎤 **Fichas de artista** (v0.1.11) | Cada artista que suena en la radio tiene **SU página**: nace con la primera reproducción registrada (del **artista principal**, nunca del dúo), acumula total, tiempo, géneros y las **últimas 150 canciones** con votos. Se ve DENTRO de la app sin cortar la radio (vista interna v0.1.10) y también como página directa `artista.php?a=slug` para SEO/redes. Imagen = **del primer álbum reproducido**. SEO completo (og:*, JSON-LD, canonical, sitemap) |
 | 🔄 **Ciclo semanal de votos** | Jellyfin consume los totales 1 vez/semana con token; el contador vuelve a cero |
 | 🪪 **itemId de Jellyfin** | Cada voto viaja con el GUID del ítem para que el plugin consulte su base de datos |
 | 🛡️ **Sin dominios expuestos** | El navegador solo habla con tu hosting (proxys de NowPlaying y portadas); el dominio del servidor de la radio nunca aparece en el código ni en la red del cliente |
@@ -39,7 +39,7 @@
 | 📻 **Reproducción resiliente** (v0.1.7) | Si otra pestaña/app «roba» el foco de audio o la red congela el stream, la radio se reconecta sola al borde del vivo (reintentos con backoff 1→30 s + vigilante de stream congelado); tras pausas largas basta volver a la pestaña o tocar la pantalla |
 | 🌗 **Tema claro/oscuro** | Persistente, aplicado antes de pintar (sin destellos) |
 | 📱 **Media Session** | Portada y metadatos en la pantalla de bloqueo del móvil |
-| 🧹 **Mantenimiento** | CLI `api/maintenance.php`: auditoría/limpieza de portadas, retro-relleno por itemId, deduplicación del historial y diagnóstico de fichas (`stats:check`) |
+| 🧹 **Mantenimiento** | CLI `api/maintenance.php`: auditoría/limpieza de portadas, retro-relleno por itemId y deduplicación del historial |
 
 ---
 
@@ -65,8 +65,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.10/radio-en-linea-web-v0.1.10.zip
-   unzip radio-en-linea-web-v0.1.10.zip && rm radio-en-linea-web-v0.1.10.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.11/radio-en-linea-web-v0.1.11.zip
+   unzip radio-en-linea-web-v0.1.11.zip && rm radio-en-linea-web-v0.1.11.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
@@ -221,7 +221,7 @@ chmod 777 api/covers   # portadas que descarga el cron
 | Archivo | Qué guarda | Contenido inicial |
 |---|---|---|
 | `api/history.json` | Historial de canciones | `[]` |
-| `api/data/stats.db` | **Base de datos SQLite de las fichas** (tablas `artistas` y `pases`; protegida por `api/data/.htaccess`; **la crea y la escribe SOLO el cron** — escritor único, v0.1.9.1) | se crea sola (por el cron) |
+| `api/data/stats.db` | **Base de datos SQLite de las fichas** (tablas `artistas` y `pases`; protegida por `api/data/.htaccess`; se crea sola con el primer pase) | se crea sola |
 | `api/artist-img/*.jpg` | og:image de cada ficha (imagen del primer álbum reproducido, 600px, pública) | se crean solas |
 | `api/data/votes.json` | Conteos de votos por canción | `[]` o `{}` |
 | `api/data/voters.json` | Voto anónimo por visitante (cookie) | `{}` |
@@ -297,7 +297,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 
 1. **Ahora suena**: el reproductor consulta `api/nowplaying.php` (proxy del propio hosting que oculta el servidor de la radio) cada 10 s y pinta portada, metadatos, votos y barra de progreso al instante.
 2. **Historial 24/7**: el cron del servidor registra cada canción (con su `itemId`) y baja la portada a `api/covers/`. Si un visitante detecta el cambio antes, el navegador hace un respaldo idempotente que además dispara la descarga de la portada en ese mismo momento.
-3. **Fichas de artista (v0.1.9)**: cada pase REAL registrado alimenta `api/data/stats.db` (SQLite): la ficha del artista **nace con su primera reproducción** y acumula reproducciones, tiempo, géneros y las últimas 150 canciones. El nombre del artista en la pestaña Música abre su ficha en cuanto existe — **v0.1.10: como vista interna del SPA** (la radio no se interrumpe nunca, con botón «Volver a la radio» estilo pestaña y deep-link `#artista=slug`); `artista.php?a=slug` sigue existiendo como página directa para Google, redes y navegadores sin JS. La BD la escribe SOLO el cron (escritor único, v0.1.9.1) y cada pasada reconcilia el historial para no perder ningún pase (aunque el cron estuviera caído y lo registrara un navegador).
+3. **Fichas de artista (v0.1.11)**: cada pase REAL registrado alimenta `api/data/stats.db` (SQLite): la ficha del artista **nace con su primera reproducción** — SIEMPRE del **artista principal** (primer nombre; "Alyona Yarushina, Bryan Adams" crea la ficha de Alyona Yarushina) — y acumula reproducciones, tiempo, géneros y las últimas 150 canciones. El nombre del artista en la pestaña Música abre la ficha DENTRO de la app (sin cortar la radio) y también existe como página directa (`artista.php?a=slug`).
 4. **Votos**: cada oyente vota 👍/👎 una vez por canción (cookie anónima `qc_vid`, cambio y anulación permitidos). El voto se guarda con el `itemId` de Jellyfin. En la ficha funcionan igual y **NO se guardan en la base de datos de fichas**.
 5. **Ciclo semanal**: el plugin llama `api/votes.php?token=...` 1 vez/semana → recibe todo lo acumulado ordenado por popularidad, se guarda respaldo y el contador vuelve a cero (todos pueden volver a votar).
 
@@ -327,7 +327,7 @@ Carpetas protegidas con `.htaccess` (Apache 2.2/2.4): `api/data/` (votos, votant
 
 ---
 
-## 🎤 Fichas de artista (v0.1.9, mejorada en v0.1.9.1 y v0.1.10)
+## 🎤 Fichas de artista (v0.1.11)
 
 Cada artista con al menos una reproducción registrada tiene **su página pública**:
 
@@ -338,18 +338,17 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 ### Cómo funcionan
 
 - **Nacen con la primera reproducción registrada** (histórico desde cero: no se importa nada anterior a la activación). Hasta entonces, el artista no tiene página y no aparece en el sitemap.
-- El registro proviene SIEMPRE de pases reales (el mismo mecanismo idempotente del historial): rebotes de metadatos y duplicados no crean filas.
-- La pestaña **Música** enlaza la ficha automáticamente: en cuanto un artista tiene ficha, su nombre se vuelve clicable (flecha →).
-- **v0.1.10 — Ficha dentro de la app**: tocar el artista muestra la ficha **en la misma página** (mismo criterio que las pestañas internas de v0.1.8): el `<audio>` está fuera de los paneles y la **radio jamás se interrumpe**, el mini-reproductor sigue visible, y «Volver a la radio» (botón con el estilo de las pestañas) regresa a la vista anterior. El hash de la URL refleja la ficha (`#artista=slug`): los botones atrás/adelante del navegador funcionan y un enlace compartido como `index.php#artista=slug` abre la ficha directamente. Los datos llegan de `api/artista-data.php` (JSON, lectura pura). Los botones de compartir quedan **debajo de las estadísticas y encima del cronológico** (así en móvil y escritorio, v0.1.10).
-- **v0.1.9.1 — Escritor único**: la base de fichas (`api/data/stats.db`) la crea y la escribe **SOLO el cron** (CLI del hosting, dueño de los archivos). Las páginas web **solo la leen** — así el nacimiento de la base jamás depende de los permisos del usuario del servidor web (`www-data`), que era el problema recurrente de este hosting. Si un pase llegó al historial por el respaldo del navegador (cron caído), el cron lo **recupera automáticamente** con la reconciliación (identificación por clave de artista + ts: sin duplicados posibles).
-- El cron corre **una reconciliación en cada pasada**: revisa el historial visible (15 filas) y registra los pases que falten. También a mano: `php api/maintenance.php stats:reconciliar` (idempotente: correrlo otra vez no duplica nada).
+- **Solo el artista principal**: si los metadatos traen dos o más artistas juntos ("Alyona Yarushina, Bryan Adams", "Luis Miguel feat. Armando Manzanero"), la ficha se crea con el PRIMER nombre. No se corta por «y», «&», «con» ni «with» (hay grupos con esos nombres dentro: "Beto Zabala y Su Conjunto"). ¿Fichas dobles antiguas? Se fusionan con `php api/maintenance.php stats:normalizar` (idempotente).
+- **Escritor único (v0.1.9.1)**: la base la crea y la escribe SOLO el cron del servidor (CLI); la web solo lee. La reconciliación automática recupera los pases que el respaldo del navegador dejó en el historial.
+- La pestaña **Música** abre la ficha DENTRO de la app (v0.1.10): misma vista sin recargar — **la radio jamás se interrumpe** y el mini-reproductor sigue visible. El enlace real a `artista.php` se conserva: Ctrl/⌘+clic abre la página directa en pestaña nueva, y el deep-link `#artista=slug` funciona con atrás/adelante del navegador.
 
 ### Qué muestra la ficha
 
 | Sección | Contenido |
 |---|---|
-| Cabecera | Imagen del **primer álbum reproducido** (og:image, 600px), nombre, géneros acumulados y botones de compartir (WhatsApp, Facebook, X, Telegram, copiar enlace y compartir nativo del móvil) |
+| Cabecera | Imagen del **primer álbum reproducido** (og:image, 600px, clicable para volver a la radio), nombre, géneros acumulados y enlace **«← Volver a la radio»** (v0.1.11: texto bajo el género, sin píldora) |
 | Estadísticas | Total de reproducciones, **tiempo total de emisión** (legible: días/horas/minutos), primera y última vez en antena |
+| Compartir | WhatsApp, Facebook, X, Telegram, copiar enlace y compartir nativo del móvil — DEBAJO de las estadísticas y ARRIBA del cronológico. **A prueba de bloqueadores** (v0.1.11): botones neutros sin URL en el DOM (la de cada red se construye al hacer clic), así los filtros que ocultan widgets sociales no tienen nada que reconocer |
 | Últimas canciones | Las **150 más recientes en orden cronológico** (la más antigua arriba), con fecha/hora, álbum, género, duración y votos 👍/👎 |
 | Votos | Los mismos de la radio (cookie anónima): **solo se ve el voto propio, sin conteos públicos** y NO se guardan en la base de datos de fichas (quizá en el futuro) |
 
@@ -362,11 +361,9 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 
 ### Datos y privacidad
 
-- La base de datos vive en `api/data/stats.db` (carpeta protegida, sin acceso web directo). Tablas: `artistas` (una por artista) y `pases` (una fila por emisión real). **La escribe solo el cron** (escritor único, v0.1.9.1): si el archivo no existe todavía, la web no intenta crearlo — lo crea el cron en su siguiente pasada.
-- **Subida manual (kit pre-creado)**: si quieres la BD funcionando sin esperar al primer pase del cron, sube a mano una `stats.db` pre-creada — vacía, con el esquema exacto generado por el propio `stats-lib.php` — a `api/data/` (archivo **664**, carpeta **775**): al existir ya el archivo con dueño correcto, nadie tiene que crear nada en runtime; el cron solo la escribe y la web solo la lee. La BD **nunca viaja en el ZIP** de releases (así una re-extracción jamás pisa una BD con datos): se entrega como kit aparte
+- La base de datos vive en `api/data/stats.db` (carpeta protegida, sin acceso web directo). Tablas: `artistas` (una por artista) y `pases` (una fila por emisión real).
 - Las imágenes de fichas son públicas en `api/artist-img/{clave}.jpg` (una por artista, sin GC: no crecen con el número de pases).
-- Si la base de datos no está disponible, **la radio sigue funcionando igual**: el fallo de fichas es silencioso y el cron lo reporta como `Fichas: ERROR` en `--verbose` (incluida la reconciliación).
-- `sitemap.php` responde **XML válido SIEMPRE**, incluso sin base de datos (rama 503 con `urlset` raíz y `Retry-After`): los navegadores ya no muestran «Start tag expected, '<' not found».
+- Si la base de datos no está disponible, **la radio sigue funcionando igual**: el fallo de fichas es silencioso y el cron lo reporta como `Fichas: ERROR` en `--verbose`.
 - La imagen del ARTISTA desde Jellyfin quedará para una implementación futura; la del álbum más reproducido se descartó por coste (miles de imágenes que cambian constantemente).
 
 ---
@@ -383,7 +380,7 @@ Además de las visitas, la web registra **eventos anónimos** en tu panel de Uma
 | `radio-stop` | Clic en el botón detener | — |
 | `voto` | Clic en 👍/👎 (reproductor, historial o ficha de artista) | `valor` = like / dislike / remove (clic repetido anula) · `origen` = reproductor / historial / ficha · `cancion` = «Artista - Título» |
 | `pestana-cambiada` | Cambio de vista en las pestañas de la app (v0.1.8) | `vista` = reproductor / canciones / programacion (re-tocar la vista activa no cuenta; restaurar el hash al cargar tampoco) |
-| `ficha-visitada` | Visita a una ficha de artista (v0.1.9, `assets/js/ficha.js`; **v0.1.10 también desde la vista interna de app.js**) | `artista` = slug de la ficha (p. ej. `los-chiles-verdes`); además el pageview de la URL ya separa cada artista |
+| `ficha-visitada` | Visita a una ficha de artista (v0.1.9 página directa; v0.1.10 también desde la vista interna) | `artista` = slug de la ficha (p. ej. `los-chiles-verdes`); además el pageview de la URL ya separa cada artista |
 | `programacion-dia` | Cambio de día en las pestañas de Programación | `dia` = Lunes … Domingo (re-tocar el día activo no cuenta) |
 | `avisos-guardado` | Botón Activar/Guardar del panel de avisos push | `franjas` = noche / manana / tarde / all / none (CSV) |
 | `avisos-desactivado` | Desactivación de los avisos con un toque | — |
@@ -430,13 +427,20 @@ Detalles a tener en cuenta:
 - Diagnóstico rápido: `ls -l api/ api/data/` — los archivos deben ser escribibles por el usuario de PHP
 
 ### Las fichas no se crean (el cron dice «Fichas: ERROR»)
-- **Diagnóstico primero**: `php api/maintenance.php stats:check` — informe de solo lectura con todo lo que importa: extensión `pdo_sqlite` disponible, rutas, permisos de la carpeta, tamaño de la BD y conteos de artistas/pases
-- **v0.1.9.1**: la BD la crea y la escribe SOLO el cron (CLI del hosting, dueño de los archivos). Si el cron corre cada minuto, la base nace sola en el primer pase: la web ya no intenta crearla y por tanto ya NO depende de los permisos de `www-data` (el problema recurrente de este hosting queda eliminado de raíz)
-- **¿El cron aún no corre y quieres la BD ya?** Sube manualmente el kit `stats.db` pre-creada (vacía, esquema exacto) a `api/data/` con permisos **664** (carpeta `api/data` en **775**): con el archivo ya presente y con dueño correcto, ni la web ni el cron necesitan crear nada — el cron empieza a acumular pases al instante y la reconciliación recupera los del historial visible. ⚠️ Si ya existiera una `stats.db` con datos, NO la sobrescribas: el kit está vacío y es solo para el primer arranque
-- Si `stats:check` dice «PDO SQLite disponible: NO»: pide al hosting activar `pdo_sqlite` para la versión **CLI** de PHP (el `php -m` del cron puede diferir del de la web)
-- Si el historial avanza pero la BD no, fuerza una recuperación: `php api/maintenance.php stats:reconciliar` (registra los pases del historial visible que falten, sin duplicar)
-- Para **empezar de cero** en cualquier momento: `php api/maintenance.php stats:reiniciar --force` (borra la base y las og:images; las fichas renacen con la próxima reproducción)
-- Mientras la BD no esté disponible la web sigue normal: solo se pierden los pases de ese tiempo (el historial visible se recupera con la reconciliación)
+- **Empieza por el diagnóstico**: `php api/maintenance.php stats:check` (solo lectura) — extension, rutas, permisos y conteos reales
+- Escritor único (v0.1.9.1): la BD la crea/escribe SOLO el cron (CLI); comprueba permisos `api/data/` (775 carpeta / 664 archivo)
+- Verifica la extensión en la MISMA versión de PHP que corre cada lado — lección de producción: puede haber **dos versiones de PHP** (la web con fpm 8.2 y el CLI/cron con 8.4): `php -m | grep -i sqlite` para el CLI y un probe web para fpm; instala `php8.2-sqlite3` / `php8.4-sqlite3` según corresponda y reinicia el fpm de la versión web (`sudo systemctl restart php8.2-fpm`)
+- ¿El cron aún no corrió nunca? Sube la BD pre-creada a mano (kit `stats.db` 664 + carpeta 775) o espera la primera pasada
+- Mientras la BD no esté disponible la web sigue normal: solo se pierden los pases de ese tiempo (no hay cola pendiente)
+
+### Una ficha quedó con el nombre de dos artistas («A, B»)
+- Ya no ocurre (v0.1.11: el cron registra siempre con el artista principal), pero las fichas antiguas se fusionan con:
+  `php api/maintenance.php stats:normalizar` (idempotente; mueve los pases, recalcula totales y borra la ficha del dúo)
+- Las filas del historial conservan el nombre compuesto de Jellyfin (correcto): el enlace apunta a la ficha del principal
+
+### Los botones de compartir no se ven en la ficha
+- Desde v0.1.11 los botones son neutros y la URL de cada red se construye al hacer clic: ningún filtro de contenido reconocible debe ocultarlos
+- Si aún así desaparecen en un navegador concreto, prueba en una ventana privada SIN extensiones (bloqueadores/agregadores que ocultan widgets sociales) y reporta el caso
 
 ### La ficha no tiene imagen (og:image)
 - Se baja al nacer la ficha; si falló, reintenta cada 6 h cuando el artista vuelve a sonar
@@ -445,7 +449,6 @@ Detalles a tener en cuenta:
 
 ### Las fichas no aparecen en Google
 - El sitemap es `https://tu-dominio.com/sitemap.php`: decláralo en Search Console (search console → Sitemaps)
-- Si un navegador muestra «This page contains the following errors» al abrir el sitemap era la versión v0.1.9 **sin base de datos**: v0.1.9.1 responde siempre XML válido (con o sin fichas); al actualizar, la BD nace con el primer pase del cron y el sitemap se llena solo
 - Las fichas solo existen desde la primera reproducción registrada: artistas que no han sonado desde la actualización no tienen página (correcto, no es un fallo)
 
 ---
@@ -454,13 +457,12 @@ Detalles a tener en cuenta:
 
 | Archivo / Carpeta | Responsabilidad |
 |---|---|
-| `index.php` | Página principal (HTML editable en cPanel) |
-| `artista.php` | **Ficha pública de artista** (SEO completo, votos, compartir; v0.1.9) |
-| `api/artista-data.php` | **JSON de la ficha para la vista interna del SPA** (`?a=slug`; lectura pura, 404 JSON si no existe; v0.1.10) |
+| `index.php` | Página principal (HTML editable en cPanel) + pestañas internas + vista de ficha dentro del SPA |
+| `artista.php` | **Ficha pública de artista** (SEO completo, votos, compartir; página directa para enlaces compartidos) |
 | `sitemap.php` | Sitemap dinámico (portada + fichas, siempre fresco) |
 | `robots.txt` | Reglas de rastreo (bloquea endpoints privados) |
-| `assets/js/app.js` | Toda la lógica del navegador: polling, votos, programación, PWA |
-| `assets/js/ficha.js` | Lógica de la ficha: tema, votos propios, compartir y evento Umami |
+| `assets/js/app.js` | Toda la lógica del navegador: polling, votos, programación, PWA, pestañas y vista interna de ficha |
+| `assets/js/ficha.js` | Lógica de la ficha directa: tema, votos propios, compartir (URL al clic) y evento Umami |
 | `assets/css/app.css` | Estilos (tema claro/oscuro incluido) |
 | `assets/img/` | Iconos de la marca (favicon, PWA, maskable) |
 | `manifest.webmanifest` | Manifiesto de la PWA |
@@ -470,13 +472,15 @@ Detalles a tener en cuenta:
 | `api/nowplaying.php` | Proxy JSON de "Ahora suena" (caché breve con `flock`, sin exponer el upstream) |
 | `api/artwork.php` | Proxy de portadas del reproductor (validación de imagen real) |
 | `api/np-lib.php` | Resolución de la URL del servidor de la radio (env/config) y descarga HTTP compartida |
-| `api/cron-update.php` | Actualizador automático 24/7 (cron) |
+| `api/artista-data.php` | **JSON de la ficha para la vista interna del SPA** (lectura pura; v0.1.10) |
+| `api/cron-update.php` | Actualizador automático 24/7 (cron, escritor único de fichas) |
 | `api/push-lib.php` | Motor Web Push: VAPID ES256 (RFC 8292), cifrado aes128gcm (RFC 8291), franjas horarias multi-selección y almacén de suscriptores |
 | `api/push-config.php` | Entrega la clave pública VAPID al navegador |
 | `api/push-subscribe.php` | Alta / cambio de franjas / lectura / baja de suscriptores (JSON puro) |
 | `api/push-trigger.php` | Cron de avisos cada minuto + avisos manuales y pruebas (CLI/HTTP) |
 | `api/covers-lib.php` | Caché de portadas (descarga, validación y recolector de basura) |
-| `api/stats-lib.php` | **Estadísticas y fichas**: SQLite (artistas/pases), slugs, og:image del primer álbum, consultas del sitemap (v0.1.9) |
+| `api/stats-lib.php` | **Estadísticas y fichas**: SQLite (artistas/pases), artista principal, slugs, og:image del primer álbum, reconciliación y normalización, consultas del sitemap |
+| `api/maintenance.php` | CLI: `covers:*`, `history:dedupe`, `stats:check`, `stats:reconciliar`, `stats:normalizar`, `stats:reiniciar` |
 | `api/vote.php` | Votos individuales anónimos (cookie `qc_vid`) |
 | `api/vote-lib.php` | Lógica de votos, ciclo de consumo atómico con `flock` |
 | `api/votes.php` | Export/consumo privado para Jellyfin (token) |

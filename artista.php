@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================
- *  Que Chilero Radio — Ficha pública de artista (v0.1.9)
+ *  Que Chilero Radio — Ficha pública de artista (v0.1.11)
  * ============================================================
  *  Cada artista con reproducciones registradas tiene SU página:
  *
@@ -167,7 +167,11 @@ function segundosLegibles(int $s): string
 $tiempoTotal = segundosLegibles($segundos);
 $descripcion = "Escucha a {$nombre} en Que Chilero Radio: {$reproducciones} " . ($reproducciones === 1 ? 'reproducción' : 'reproducciones')
     . ' en antena, sus últimas canciones y su historial completo desde ' . fechaLarga($primera, $MESES) . '.';
-$shareText = "Escucha a {$nombre} en Que Chilero Radio — Tu música, tu onda";
+// v0.1.11: los datos para compartir (nombre + URL canónica) viajan
+// al JS por data-attributes; las URL de las redes NO van al HTML
+// (las construye ficha.js al hacer clic, fuera del alcance de los
+// filtros que ocultaban widgets sociales).
+$shareAttrs = 'data-share-nombre="' . h($nombre) . '" data-share-url="' . h($canonical) . '"';
 
 $jsonld = json_encode([
     '@context'    => 'https://schema.org',
@@ -231,7 +235,7 @@ $jsonld = json_encode([
     </style>
     <link rel="stylesheet" href="assets/css/app.css" />
   </head>
-  <body data-artist-slug="<?php echo h($slug); ?>" data-artist-name="<?php echo h($nombre); ?>">
+  <body data-artist-slug="<?php echo h($slug); ?>" data-artist-name="<?php echo h($nombre); ?>" <?php echo $shareAttrs; ?>>
     <div id="app" class="min-h-screen theme-transition">
       <!-- ═══════════ Header ═══════════ -->
       <header class="app-header sticky top-0 z-50 backdrop-blur-md border-b theme-transition">
@@ -250,23 +254,26 @@ $jsonld = json_encode([
       </header>
 
       <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        <p class="text-sm">
-          <a href="./" class="app-tab app-tab-ficha">
-            <i class="fas fa-arrow-left"></i><span>Volver a la radio</span>
-          </a>
-        </p>
 
-        <!-- ═══════════ Cabecera de la ficha ═══════════ -->
+        <!-- ═══════════ Cabecera de la ficha ═══════════
+             v0.1.11: sin píldora «Volver a la radio» arriba — el
+             enlace de texto vive bajo el género (donde estaba el
+             texto «primera reproducción registrada / en antena
+             desde…») y la IMAGEN también vuelve a la radio. -->
         <section class="player-card rounded-2xl p-5 md:p-7 theme-transition">
           <div class="flex flex-col md:flex-row items-center md:items-start gap-5">
             <div class="ficha-portada flex-shrink-0">
               <?php if ($ogRelativa !== null) { ?>
-              <img src="<?php echo h($ogRelativa); ?>" alt="Música de <?php echo h($nombre); ?>" class="w-32 h-32 md:w-40 md:h-40 rounded-2xl object-cover shadow-2xl"
-                   onerror="this.onerror=null;this.src='assets/img/icon-512.png';" />
+              <a href="./" class="ficha-portada-enlace" aria-label="Volver a la radio">
+                <img src="<?php echo h($ogRelativa); ?>" alt="Música de <?php echo h($nombre); ?>" class="w-32 h-32 md:w-40 md:h-40 rounded-2xl object-cover shadow-2xl"
+                     onerror="this.onerror=null;this.src='assets/img/icon-512.png';" />
+              </a>
               <?php } else { ?>
-              <div class="w-32 h-32 md:w-40 md:h-40 rounded-2xl flex items-center justify-center shadow-2xl ficha-portada-vacia">
-                <i class="fas fa-music text-white text-3xl opacity-80"></i>
-              </div>
+              <a href="./" class="ficha-portada-enlace" aria-label="Volver a la radio">
+                <div class="w-32 h-32 md:w-40 md:h-40 rounded-2xl flex items-center justify-center shadow-2xl ficha-portada-vacia">
+                  <i class="fas fa-music text-white text-3xl opacity-80"></i>
+                </div>
+              </a>
               <?php } ?>
             </div>
 
@@ -285,10 +292,10 @@ $jsonld = json_encode([
               </div>
               <?php } ?>
 
-              <p class="text-sm text-muted mb-4">
-                <?php echo $reproducciones === 1
-                    ? 'Primera y única reproducción registrada hasta ahora'
-                    : 'En antena desde el ' . h(fechaLarga($primera, $MESES)); ?>
+              <p class="text-sm mb-1">
+                <a href="./" class="ficha-volver">
+                  <i class="fas fa-arrow-left"></i><span>Volver a la radio</span>
+                </a>
               </p>
             </div>
           </div>
@@ -322,18 +329,18 @@ $jsonld = json_encode([
              v0.1.10: sección PROPIA debajo de las estadísticas y
              encima del cronológico (pedido del administrador) —
              así los botones no se pierden dentro de la cabecera
-             ni en escritorio ni en móvil. -->
-        <section class="ficha-share flex flex-wrap items-center justify-center md:justify-start gap-2">
-          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por WhatsApp"
-             href="https://wa.me/?text=<?php echo rawurlencode($shareText . ' ' . $canonical); ?>"><i class="fab fa-whatsapp"></i></a>
-          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en Facebook"
-             href="https://www.facebook.com/sharer/sharer.php?u=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-facebook"></i></a>
-          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir en X"
-             href="https://twitter.com/intent/tweet?text=<?php echo rawurlencode($shareText); ?>&url=<?php echo rawurlencode($canonical); ?>"><i class="fab fa-x-twitter"></i></a>
-          <a class="share-btn" target="_blank" rel="noopener" aria-label="Compartir por Telegram"
-             href="https://t.me/share/url?url=<?php echo rawurlencode($canonical); ?>&text=<?php echo rawurlencode($shareText); ?>"><i class="fab fa-telegram"></i></a>
-          <button id="share-copy" type="button" class="share-btn" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>
-          <button id="share-native" type="button" class="share-btn hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
+             ni en escritorio ni en móvil.
+             v0.1.11: botones NEUTROS sin URL en el DOM — los
+             filtros de contenido que ocultaban widgets sociales
+             por clase/href no tienen nada que reconocer; la URL
+             de cada red la construye ficha.js al hacer clic. -->
+        <section class="ficha-compartir flex flex-wrap items-center justify-center md:justify-start gap-2">
+          <button type="button" class="btn-compartir" data-red="whatsapp" aria-label="Compartir por WhatsApp"><i class="fab fa-whatsapp"></i></button>
+          <button type="button" class="btn-compartir" data-red="facebook" aria-label="Compartir en Facebook"><i class="fab fa-facebook"></i></button>
+          <button type="button" class="btn-compartir" data-red="x" aria-label="Compartir en X"><i class="fab fa-x-twitter"></i></button>
+          <button type="button" class="btn-compartir" data-red="telegram" aria-label="Compartir por Telegram"><i class="fab fa-telegram"></i></button>
+          <button id="compartir-copiar" type="button" class="btn-compartir" aria-label="Copiar enlace"><i class="far fa-copy"></i></button>
+          <button id="compartir-nativo" type="button" class="btn-compartir hidden" aria-label="Compartir"><i class="fas fa-share-alt"></i></button>
         </section>
 
         <!-- ═══════════ Últimas canciones (cronológico) ═══════════ -->

@@ -28,6 +28,9 @@
  *                       visible que falten (idempotente por clave +
  *                       ts). El cron ya lo hace cada pasada; esto
  *                       lo fuerza a mano.
+ *    stats:normalizar   Fusiona en el ARTISTA PRINCIPAL las fichas
+ *                       nacidas con nombre compuesto (v0.1.11:
+ *                       "A, B" → "A"). Idempotente.
  *    stats:reiniciar    Borra la base de fichas y sus og:images
  *                       (empezar de cero). Exige --force.
  *
@@ -38,6 +41,7 @@
  *      php api/maintenance.php history:dedupe
  *      php api/maintenance.php stats:check
  *      php api/maintenance.php stats:reconciliar
+ *      php api/maintenance.php stats:normalizar
  *      php api/maintenance.php stats:reiniciar --force
  * ============================================================
  */
@@ -381,6 +385,28 @@ switch ($command) {
             say('Aviso: ' . $r['error']);
         }
         say('Idempotente por diseño: correrlo otra vez no duplica nada.');
+        break;
+
+    case 'stats:normalizar':
+        say('═══ Normalización de fichas: solo el artista principal ═══');
+        if (!function_exists('qcrStatsNormalizarArtistas')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        $n = qcrStatsNormalizarArtistas();
+        say("Fichas revisadas: {$n['revisadas']}");
+        say("Fichas normalizadas: {$n['normalizadas']} "
+            . "({$n['convertidas']} convertidas + {$n['fusionadas']} fusionadas)");
+        say("Pases movidos: {$n['pases_movidos']}");
+        say("og:images renombradas: {$n['imagenes_renombradas']}");
+        foreach (array_slice($n['detalle'], 0, 20) as $linea) {
+            say('  - ' . $linea);
+        }
+        if ($n['error'] !== null) {
+            say('Aviso: ' . $n['error']);
+        }
+        say('Idempotente por diseño: correrlo otra vez no cambia nada.');
+        say('A partir de ahora el cron registra cada pase con el');
+        say('artista principal (primer nombre) automáticamente.');
         break;
 
     case 'stats:reiniciar':

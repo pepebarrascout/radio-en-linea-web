@@ -283,20 +283,13 @@
              pestañas): tocar un artista en Música muestra la ficha
              aquí, sin navegar — el <audio> está fuera de los paneles
              y la radio jamás se interrumpe. El mini-reproductor
-             sigue visible y «Volver a la radio» regresa a la vista
-             anterior. artista.php sigue existiendo como página
+             sigue visible. artista.php sigue existiendo como página
              directa para SEO y enlaces compartidos; app.js llena
-             #ficha-root con los datos de api/artista-data.php. -->
+             #ficha-root con los datos de api/artista-data.php.
+             v0.1.11: sin píldora superior — «Volver a la radio» es
+             un enlace de texto bajo el género y la imagen de la
+             ficha también regresa (los pinta app.js). -->
         <div id="panel-ficha" class="hidden" role="tabpanel" aria-label="Ficha de artista">
-          <nav class="app-tabs-wrap" aria-label="Volver a la radio">
-            <div class="max-w-7xl mx-auto px-4">
-              <div class="app-tabs-row">
-                <button id="ficha-back" class="app-tab app-tab-ficha" type="button">
-                  <i class="fas fa-arrow-left"></i><span>Volver a la radio</span>
-                </button>
-              </div>
-            </div>
-          </nav>
           <div id="ficha-root" class="max-w-4xl mx-auto space-y-6"></div>
         </div><!-- /panel-ficha -->
       </main>

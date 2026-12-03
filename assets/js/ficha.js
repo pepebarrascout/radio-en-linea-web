@@ -1,5 +1,5 @@
 /* ============================================================
- *  Que Chilero Radio — ficha.js (página de artista, v0.1.9)
+ *  Que Chilero Radio — ficha.js (página de artista, v0.1.11)
  * ============================================================
  *  JS vanilla para artista.php. Comparte el diseño, el tema
  *  claro/oscuro (misma clave qcr-theme) y el sistema de votos
@@ -167,16 +167,38 @@
       .catch(function () { /* sin votos previos: todo en estado neutro */ });
   }
 
-  // ── Compartir ──────────────────────────────────────────────
-  function shareUrl() {
-    try { return location.href.split('#')[0]; } catch (e) { return ''; }
+  // ── Compartir (v0.1.11, a prueba de filtros) ───────────────
+  // Los botones (artista.php) son NEUTROS: sin href y sin URL de
+  // red en el DOM — los bloqueadores de contenido que ocultaban
+  // widgets sociales por clase/href no tienen nada que reconocer.
+  // La URL de cada red se construye AQUÍ, dentro del clic.
+  // (Espejo de compartirUrl() en app.js: mantener sincronizados.)
+  function shareDatos() {
+    var b = document.body;
+    var nombre = (b && b.getAttribute('data-share-nombre')) || ARTISTA || 'Que Chilero Radio';
+    var url = (b && b.getAttribute('data-share-url')) || '';
+    if (!url) { try { url = location.href.split('#')[0]; } catch (e) { url = ''; } }
+    return { nombre: nombre, url: url };
+  }
+
+  function compartirUrl(red, nombre, url) {
+    var text = 'Escucha a ' + nombre + ' en Que Chilero Radio \u2014 Tu música, tu onda';
+    var u = encodeURIComponent(url);
+    var t = encodeURIComponent(text);
+    switch (red) {
+      case 'whatsapp':  return 'https://wa.me/?text=' + t + '%20' + u;
+      case 'facebook':  return 'https://www.facebook.com/sharer/sharer.php?u=' + u;
+      case 'x':         return 'https://twitter.com/intent/tweet?text=' + t + '&url=' + u;
+      case 'telegram':  return 'https://t.me/share/url?url=' + u + '&text=' + t;
+      default:          return '';
+    }
   }
 
   function initShare() {
-    var copy = $('share-copy');
+    var copy = $('compartir-copiar');
     if (copy) {
       copy.addEventListener('click', function () {
-        var url = shareUrl();
+        var url = shareDatos().url;
         var done = function () {
           copy.innerHTML = '<i class="fas fa-check"></i>';
           setTimeout(function () { copy.innerHTML = '<i class="far fa-copy"></i>'; }, 1500);
@@ -197,17 +219,29 @@
       });
     }
 
-    var native = $('share-native');
+    var native = $('compartir-nativo');
     if (native && navigator.share) {
       native.classList.remove('hidden');
       native.addEventListener('click', function () {
+        var d = shareDatos();
         navigator.share({
-          title: ARTISTA ? ARTISTA + ' — Que Chilero Radio' : 'Que Chilero Radio',
-          text: 'Escucha a ' + ARTISTA + ' en Que Chilero Radio',
-          url: shareUrl(),
+          title: d.nombre ? d.nombre + ' — Que Chilero Radio' : 'Que Chilero Radio',
+          text: 'Escucha a ' + d.nombre + ' en Que Chilero Radio',
+          url: d.url,
         }).catch(function () { /* el usuario canceló: normal */ });
       });
     }
+
+    // Redes: URL construida dentro del clic (nunca en el DOM)
+    document.querySelectorAll('.btn-compartir[data-red]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var d = shareDatos();
+        var url = compartirUrl(btn.getAttribute('data-red'), d.nombre, d.url);
+        if (url !== '') {
+          window.open(url, '_blank', 'noopener');
+        }
+      });
+    });
   }
 
   // ── Umami: esta ficha, esta artista ────────────────────────

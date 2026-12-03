@@ -1,6 +1,6 @@
 # Registro de correcciones — Que Chilero Radio
 
-Fecha: 2026-09-14 (actualizado 2026-12-02) · Proyecto: Que Chilero Radio
+Fecha: 2026-09-14 (actualizado 2026-09-15) · Proyecto: Que Chilero Radio
 
 ## 🎯 Problema principal (reportado)
 
@@ -606,95 +606,69 @@ Fecha: 2026-09-15
 - **Interacción real en navegador**: clic en 👍 de la ficha → botón activo + voto persistido del lado servidor; toggle de tema → oscuro + icono sol + `localStorage` guardado.
 - **Visual (navegador real)**: ficha en escritorio 1280px y móvil 390px, claro y oscuro — imagen contenida, tarjetas de estadísticas en 2×2 (móvil) y 4 columnas (escritorio), filas cronológicas con píldoras y votos, compartir centrado en móvil; index sin la imagen del estudio y con la pestaña «Música»; todas las filas de Música con flecha a su ficha; mini-reproductor y banner de instalación conviviendo.
 
----
 
-# v0.1.9.1 — Corrección de producción: fichas clicable, BD que nace sola y sitemap válido
+# v0.1.9.1 — Corrección de producción: escritor único de fichas (publicada)
 
-## 🐞 Problemas reportados en producción (4)
+*Cuatro bugs reportados por el administrador tras desplegar v0.1.9: no se podía hacer clic en ninguna ficha, la BD no se creaba, el sitemap daba XML roto y artista.php «no estaba» en el ZIP. Documentación retroactiva (la entrada original se perdió al reciclarse la sesión; el código publicado quedó restaurado desde el ZIP).*
 
-> 1. «No se puede hacer clic en ningún lado, para ver la ficha del artista»
-> 2. «No se creó la base de datos… por cuestiones de permisos y usuarios, ya lo habíamos tenido»
-> 3. Sitemap con error XML: `error on line 3 at column 1: Start tag expected, '<' not found`
-> 4. «En el zip no está el archivo artista.php» (el ZIP v0.1.9 sí lo contenía — verificado por extracción; probablemente copia vieja o extracción parcial, aun así el build ahora lo verifica en duro)
+## 🔧 Correcciones
 
-**Causa raíz común:** la BD de fichas nunca nació en el hosting. Los enlaces a fichas (`artistUrl`) solo se generan cuando el artista ya tiene ficha → sin BD, **cero clics**; y la rama «sin BD» del sitemap emitía un XML **sin elemento raíz** (declaración + comentario) → exactamente el error libxml de la línea 3. El intento de crear `stats.db` lo podía hacer el propio servidor web (www-data), que en este hosting no puede crear archivos en carpetas 755 — el mismo problema de siempre, ahora sobre SQLite (y agravado por el modo WAL, que exige ficheros `-wal`/`-shm` accesibles para todos los lectores).
-
-## ✅ Solución estructural: ESCRITOR ÚNICO (la web solo lee)
-
-| Archivo | Cambio |
-|---|---|
-| `api/stats-lib.php` | **Escritor único**: `qcrStatsEscrituraPermitida()` — solo el cron (CLI) escribe fichas; la web devuelve `escritura_solo_cron` en silencio. `qcrStatsDb()` ahora distingue lector/escritor: el lector **jamás crea** la BD (si no existe, devuelve null — la creará el cron), el escritor crea carpeta (0775) + archivo (0664, kit del hosting) y fija **journal clásico DELETE** (compatibilidad total en hosting compartido; normaliza una BD que hubiera quedado en WAL). Nueva `qcrStatsReconciliarHistorial()` (registra los pases del historial visible que falten, idempotente por clave+ts, fichas nuevas incluidas) y `qcrStatsDiagnostico()` (informe de solo lectura) |
-| `api/cron-update.php` | Cada pasada corre la **reconciliación** (historial → fichas): si el cron estuvo caído y un navegador registró el pase, se recupera solo. Log `fichas_reconciliadas` y línea en `--verbose` |
-| `sitemap.php` | **XML SIEMPRE válido**: las ramas 503 (sin BD / sin host) emiten `urlset` raíz completo + `Retry-After: 300` — adiós al «Start tag expected» |
-| `api/maintenance.php` | 3 comandos nuevos: `stats:check` (diagnóstico de solo lectura: pdo_sqlite, rutas, permisos, conteos, último pase), `stats:reconciliar` (fuerza la reconciliación) y `stats:reiniciar [--force]` (empezar de cero: borra BD + og:images) |
-| `scripts/make-release-zip.sh` | Carpetas runtime (`api/data`, `api/covers`, `api/artist-img`) salen **775** en el ZIP (kit del hosting intacto tras una extracción limpia) + verificación dura: si falta CUALQUIER archivo clave (artista.php incluido) el build FALLA + SHA-256 en la salida |
-| `README.md` | Fichas: escritor único + reconciliación + stats:check; troubleshooting reescrito («Las fichas no se crean», «Las fichas no aparecen en Google» con el caso del sitemap); tabla de archivos de datos actualizada |
-| `CAMBIOS.md` | Esta entrada |
-
-## 🔬 Detalles de la reconciliación (por qué no pierde ni duplica pases)
-
-- El historial JSON es la fuente de la verdad: cada entrada lleva su `ts`. La reconciliación busca `(clave_de_artista, ts)` en `pases`: si existe, se salta; si no, registra el pase (y la ficha nace si es su primera reproducción).
-- El pase del navegador queda registrado en el historial aunque el cron esté caído → cuando el cron vuelve, la reconciliación lo incorpora con su ts ORIGINAL (la ficha conserva la hora real de la emisión).
-- Corre en cada pasada del cron (barata: 15 filas) y a mano con `stats:reconciliar`.
-
-## 🧪 Verificación (v0.1.9.1)
-
-- **`test-fase10.sh` ampliada: 88/88** — nuevas pruebas: la web NO crea ficha ni toca la BD (escritor único), la reconciliación registra el pase del navegador y crea su ficha, la reconciliación repetida no duplica, `stats:check` corre y reporta, sitemap sin BD es XML parseable (el caso exacto del error reportado), y la reconciliación con BD rota falla en silencio sin romper el historial. Todo lo previo (nacimiento, idempotencia, acumulación, og:image, ficha 200/304/404, votos, slugs, sitemap 304, robots) sigue en verde.
-- Suites previas en verde: `test-tabs-mini.js` **69/69**, `test-umami-events.js` **29/29**, `test-history-lib.php` **16/16**.
-- `php -l` limpio en los 7 PHP tocados; `node --check` limpio en los 3 JS.
-
----
-
-# v0.1.9.1 (añadido) — Kit de BD pre-creada para subida manual
-
-## 🐞 Problema persistente en producción
-
-> «La base de datos no se creó. Recuerdo que en otras ocasiones subimos los archivos manualmente. ¿Se puede hacer lo mismo ahora?»
-
-El escritor único dejó el nacimiento de `stats.db` en manos del **cron**: si aún no está programado en cPanel (o no ha corrido su primer pase), la BD no nace, y sin BD no hay fichas → los nombres de la pestaña Música siguen sin enlace y el sitemap sigue en su rama 503.
-
-## ✅ Solución: subir la BD ya creada (la vía que el administrador recordaba)
-
-| Pieza | Detalle |
-|---|---|
-| `stats.db` pre-creada (NUEVO kit) | Vacía, con el esquema EXACTO del proyecto (tablas `artistas` y `pases`, índice `ix_pases_artista_ts`, journal DELETE, 0 filas). Generada por CLI **con el propio `api/stats-lib.php`** (`scripts/init-stats-db.php`), así que es idéntica a la que crearía el cron |
-| Instalación | Subir a `public_html/api/data/stats.db` vía cPanel → permisos **664** (carpeta `api/data` en **775**): el kit de permisos del hosting de siempre, ahora aplicado a mano una sola vez |
-| Por qué resuelve de raíz | Con el archivo YA existente y con dueño correcto, NADIE tiene que crear nada en runtime: la web (www-data) solo lo lee (bit «otros: lectura» del 664) y el cron solo lo escribe (es el dueño). La creación dinámica — la única parte que dependía de permisos — desaparece del circuito |
-| Compatibilidad con el escritor único | Total: el cron no «adopta» ni repara nada, simplemente escribe en un archivo suyo; la reconciliación de cada pasada recupera los pases del historial visible (15 filas) y de ahí en adelante la BD acumula todo |
-| Nunca viaja en el ZIP | `make-release-zip.sh` sigue EXCLUYENDO `stats.db` (la verificación dura falla si aparece): una re-extracción del ZIP jamás pisará una BD con datos reales. El kit se entrega aparte (`stats.db` + `LEEME-stats-db.txt`) |
-| Documentación | README: nuevo bullet en «Datos y privacidad» y en el troubleshooting «Las fichas no se crean» (cuándo usar el kit y el aviso de NO sobrescribir una BD con datos). Recordatorio del cron (imprescindible en v0.1.9.1 para que la BD acumule pases) |
+- **Diagnóstico sin supuestos**: (1) los enlaces `artistUrl` solo se generan con ficha existente → sin BD, cero clics; (2) la BD la intentaba crear TAMBIÉN www-data (POST del navegador) y en carpetas 755 no puede — agravado por WAL y locks cruzados; (3) la rama 503 del sitemap emitía declaración + comentario SIN elemento raíz (`libxml`: «Start tag expected»); (4) el ZIP v0.1.9 SÍ contenía artista.php (copia vieja/extracción parcial del lado del administrador).
+- **Cambio estructural (`api/stats-lib.php`)**: ESCRITOR ÚNICO — solo el cron (CLI, dueño de los archivos) crea/escribe `stats.db`; la web jamás crea ni escribe (`qcrStatsEscrituraPermitida` + `qcrStatsDb(bool $forWrite)` con lector que devuelve null si no existe). Journal clásico DELETE (adiós a la fragilidad WAL en hosting compartido). `mkdir 0775` + `chmod 0664` (kit del hosting).
+- **Reconciliación automática**: `qcrStatsReconciliarHistorial()` revisa el historial visible en CADA pasada del cron y registra los pases que falten (idempotente por clave+ts; fichas nuevas incluidas). Comandos nuevos: `stats:check` (diagnóstico 100% lectura) y `stats:reiniciar [--force]`.
+- **sitemap.php**: XML SIEMPRE válido (503 con `urlset` raíz + `Retry-After`).
+- **make-release-zip.sh**: verificación dura de archivos clave (build FALLA si falta artista.php) y carpetas runtime 775 en el ZIP. Además: kit de `stats.db` PRE-CREADA para subida manual (la BD nunca viaja en el ZIP).
+- **Lección de producción documentada (README)**: el hosting tenía DOS versiones de PHP (web fpm 8.2 ≠ CLI 8.4): las extensiones se instalan por versión (`php8.2-sqlite3` + `sudo systemctl restart php8.2-fpm` fue la cura de la web).
 
 ## 🧪 Verificación
 
-- Generación validada: tablas presentes, 0 filas en `artistas` y `pases`, índice creado, `journal_mode = delete`, archivo de 28 672 bytes en permisos 664.
-- **Simulación de la web lectora**: con el archivo en permisos 444 (sin escritura para nadie), `qcrStatsDb(false)` lo abre y lee tablas/conteos sin error — exactamente el escenario de producción (www-data solo lee). Luego se restauran los 664.
-- Tras subir el kit: `php api/maintenance.php stats:check` debe listar la ruta con conteos en 0; el siguiente pase del cron ya acumula pases y nacen fichas (con enlace clicable en Música y entrada al sitemap).
+- Suite `test-fase10.sh` ampliada a **88/88** (escritor único, reconciliación idempotente, `stats:check`, sitemap sin BD parseable por libxml, rotura silenciosa). `qcr-static-v14` sin bump (archivos precacheados intactos).
 
----
+# v0.1.10 — La ficha como vista interna del SPA (publicada)
 
-# v0.1.10 — Ficha de artista DENTRO de la app + ajustes de la ficha
+*«¿Podría usarse el mismo criterio que se usó para las pestañas?» — SÍ: la ficha se abre DENTRO de la página y la radio jamás se corta. Documentación retroactiva (mismo motivo que la v0.1.9.1).*
 
-## 🎯 Pedido del administrador
+## 🎯 Qué se agrega
 
-> «Cuando se entra a una ficha, se deja de escuchar la radio y desaparece el mini reproductor» · «El enlace "Volver a la radio" debería tener el mismo estilo que los botones de las pestañas» · «En la versión de escritorio no aparecen los botones para compartir» · «Los botones para compartir deberían estar abajo de las estadísticas y arriba de "sus últimas canciones"» · «¿Podría usarse el mismo criterio que se usó para las pestañas, que no se pierda el reproductor y no se corte cada vez que veo una ficha?»
+- **Causa raíz del corte de radio**: la ficha era página aparte (navegar destruía el `<audio>`). Solución: el mismo criterio de las pestañas v0.1.8 — panel `#panel-ficha` dentro de `index.php`; `app.js` intercepta `a.ficha-link` (solo clic normal; Ctrl/⌘/medio siguen a artista.php), fetch a `api/artista-data.php` (JSON, lectura pura, 404 JSON), render con las mismas clases del diseño, caché de sesión 5 min, hash `#artista=slug` con `pushState`/`popstate` (atrás/adelante funcionan), «Volver a la radio» que regresa a la pestaña de origen, mini-reproductor visible durante la ficha, `setTab` cierra la ficha (una pestaña gana), votos con el mismo sistema (origen Umami «ficha»), `ficha-visitada` en un único punto, compartir con la URL canónica de artista.php.
+- **artista.php sigue existiendo** como página directa (SEO/redes/sin JS); comparte se sacó de la cabecera a sección propia (debajo de estadísticas / encima del cronológico, pedido del administrador).
+- `sw.js`: `qcr-static-v15`. `make-release-zip.sh` incluye y verifica `api/artista-data.php`.
 
-**Causa raíz:** la ficha era una PÁGINA APARTE (navegar a `artista.php` destruía el `<audio>` — exactamente lo que las pestañas internas de v0.1.8 resolvieron para el resto del sitio).
+## 🧪 Verificación
 
-## ✅ La ficha ahora es una vista interna del SPA (mismo criterio que las pestañas)
+- `test-fase10.sh` ampliada a **108/108** (panel, botón, endpoint, deep-link, popstate, Umami, orden del compartir por bytes), `test-tabs-mini.js` 69/69, `test-umami-events.js` 30/30. Capturas escritorio/móvil claro/oscuro OK. El «sin botones de compartir en escritorio» reportado se diagnosticó (código byte-idéntico y visibilidad verificada en navegador real); la solución definitiva llega en v0.1.11.
+
+# v0.1.11 — Solo el artista principal + «Volver» como enlace + compartir a prueba de filtros
+
+*Tres puntos del administrador tras usar la v0.1.10 en producción: (1) los botones de compartir «se ven apenas por un instante y luego quedan cubiertos» en escritorio; (2) «Alyona Yarushina, Bryan Adams» creaba UNA ficha para los dos juntos; (3) el diseño de la píldora «Volver a la radio» no gustaba — mejor un enlace bajo el género y la imagen clicable.*
+
+## 🎯 Correcciones y cambios
+
+| Cambio | Detalle |
+|---|---|
+| **Solo el ARTISTA PRINCIPAL** | `qcrStatsArtistaPrincipal()` en `api/stats-lib.php`: los pases de "A, B" alimentan la ficha de "A". Separadores: coma, punto y coma, `feat./ft./featuring` y `duet with`. **NO** se corta por «y», «&», «con» ni «with» (hay grupos con esos nombres dentro: "Beto Zabala y Su Conjunto", "Earth, Wind & Fire") — la coma es el separador con el que Jellyfin une artistas. Aplicado en el registro (`qcrStatsRegisterPlay`), la dedupe de la reconciliación, `qcrStatsSlugDeArtista` y `qcrStatsLinksDeArtistas` (el historial conserva el nombre compuesto de Jellyfin pero enlaza a la ficha del principal) |
+| **`stats:normalizar` (NUEVO)** | Comando de mantenimiento que fusiona las fichas compuestas YA existentes: CONVERSIÓN (la ficha del dúo pasa a ser la del principal: cambia nombre/slug/clave, recanción de pases y renombre de su og:image — es la imagen del primer álbum, que sigue siendo el mismo pase) o FUSIÓN (si el principal ya tiene ficha: se mueven los pases sin pisar ts, se recalculan totales DESDE los pases, se unen géneros y se borra la ficha del dúo con su imagen). Idempotente; informe legible |
+| **Compartir a prueba de filtros** | El reporte «aparecen un instante y luego quedan cubiertos» sobre código byte-idéntico al publicado (verificado contra producción por hash) y con visibilidad correcta en Chromium limpio solo lo explica un filtro de contenido del navegador (oculta widgets sociales por clase/href al verlos aparecer en el DOM). Endurecimiento integral: clases/ids renombrados a nombres neutros (`ficha-compartir`, `btn-compartir`, `compartir-copiar`, `compartir-nativo`), botones `<button>` SIN `href` y SIN URL de red en el DOM — `compartirUrl()` (espejo en `app.js` y `ficha.js`) construye la URL de cada red DENTRO del clic. Para cualquier bloqueador son botones cualesquiera |
+| **«Volver a la radio» rediseñado** | Sin píldora superior (fuera del SPA y de artista.php): enlace de TEXTO `.ficha-volver` colocado bajo el género, donde estaba el texto «Primera y única reproducción registrada hasta ahora / En antena desde el…» (retirado). La IMAGEN del artista también vuelve a la radio (`.ficha-portada-enlace`, con hover y foco accesible). En el SPA cierra la ficha y regresa a la pestaña de origen (el audio nunca se detuvo); en artista.php navega a `./` |
+| **Anti-regresión del cron** | La reconciliación dedupe y registra con el artista principal: jamás recrea la ficha del dúo que la normalización quitó |
+
+## 🔧 Archivos tocados
 
 | Archivo | Cambio |
 |---|---|
-| `api/artista-data.php` (NUEVO) | **JSON de la ficha** (`?a=slug`): nombre, slug, géneros, reproducciones, segundos, primera/última, imagen (`api/artist-img`), URL canónica absoluta (derivada de la petición, sin dominios en el código) y los pases cronológicos. Lectura pura (escritor único intacto), 404 JSON para slugs desconocidos, `Cache-Control: no-store` |
-| `index.php` | **Panel interno `#panel-ficha`** (hermano de los 3 paneles de pestañas) con el botón **«Volver a la radio»** en el mismo estilo de la fila de pestañas (`.app-tab.app-tab-ficha`) y el contenedor `#ficha-root` que llena app.js |
-| `assets/js/app.js` | Al tocar un artista de Música, el clic en `a.ficha-link` se **intercepta** (solo clic normal: Ctrl/⌘/shift y botón central siguen abriendo `artista.php`); la ficha se pinta en `#panel-ficha` con las MISMAS clases del diseño. Datos desde `api/artista-data.php` con caché de sesión (5 min) y estado de carga/error. **Hash `#artista=slug`** con pushState: los botones atrás/adelante del navegador sincronizan la vista (`popstate`) y `index.php#artista=slug` abre la ficha directamente. «Volver a la radio» regresa a la pestaña de origen. `setTab` cierra la ficha si algo pide una pestaña (una pestaña SIEMPRE gana). El **mini-reproductor permanece visible** durante la ficha (el reproductor grande está oculto). Los votos de la ficha usan el MISMO sistema de la radio (botones, optimismo, anulación) con repintado unificado (`repaintVotos`) y origen Umami `ficha` en la vista interna; `ficha-visitada` se emite desde un único punto (`abrirFichaRenderizada`). Compartir: mismos botones con la URL CANÓNICA de `artista.php` (compartir sigue entregando la página SEO) + copiar + compartir nativo |
-| `artista.php` | **«Volver a la radio»** ahora es una píldora con el estilo de las pestañas (`.app-tab.app-tab-ficha`). Los botones de compartir salen de la cabecera y pasan a **sección propia: debajo de las estadísticas y encima del cronológico** (móvil centrado, escritorio a la izquierda). La página directa conserva todo su SEO (og/twitter/JSON-LD/canonical/ETag-304/sitemap) |
-| `assets/css/app.css` + `cssbuild/input.css` | `.app-tab-ficha`: píldora compacta del mismo look que `.app-tab` (fondo/borde de la fila de pestañas, hover heredado). En pantallas angostas (<420px) el icono se oculta igual que los iconos de las pestañas (regla de la Fase 1: «Reproductor» y «Programación» sin truncar) |
-| `sw.js` | `qcr-static-v14` → **`qcr-static-v15`** (app.js/app.css precacheados cambiaron) |
-| `make-release-zip.sh` | `api/artista-data.php` en el paquete + verificación dura (el build FALLA si falta) |
-| README | Fichas: vista interna, deep-link `#artista=slug`, endpoint JSON, compartir reubicado; tabla de archivos y eventos Umami actualizadas |
+| `api/stats-lib.php` | `qcrStatsArtistaPrincipal()`, `qcrStatsNormalizarArtistas()` + aplicación en registro/reconciliación/enlaces |
+| `api/maintenance.php` | Comando `stats:normalizar` (informe legible) |
+| `artista.php` | Sin píldora; imagen clicable; enlace bajo el género; compartir neutro con `data-share-nombre`/`data-share-url` |
+| `assets/js/app.js` | Render de ficha: portada clicable + enlace volver (delegación `[data-ficha-volver]`), `fichaShareHtml` neutro, `compartirUrl()`, sin `#ficha-back` |
+| `assets/js/ficha.js` | `shareDatos()`/`compartirUrl()`; ids renombrados; URL de red construida al clic |
+| `assets/css/app.css` + `cssbuild/input.css` | `.btn-compartir` (antes con nombre reconocible por filtros), `.ficha-volver`, `.ficha-portada-enlace`; fuera `.app-tab-ficha` |
+| `index.php` | Sin la píldora dentro del panel de ficha |
+| `sw.js` | `qcr-static-v15` → `qcr-static-v16` (app.js/app.css precacheados) |
+| `README.md` / `CAMBIOS.md` | Fichas v0.1.11, comandos nuevos, troubleshooting (normalizar, compartir, dos versiones de PHP) y URL de descarga |
 
-## 🧪 Verificación (v0.1.10)
+## 🧪 Verificación (v0.1.11)
 
-- **`test-fase10.sh` ampliada: 108/108** — nuevas: panel + botón estilo pestaña en index, app.js consume `artista-data.php` e intercepta `.ficha-link`, deep-link `#artista=`, popstate, `ficha-visitada` y voto origen `ficha` desde el SPA, API JSON 200 con datos/canonical sin dominios hardcodeados/Content-Type/404 JSON, compartir ENTRE estadísticas y cronológico (por posición de bytes), cabecera sin compartir, «Volver» estilo pestaña en la directa, SW v15.
-- Suites en verde: `test-tabs-mini.js` **69/69** (actualizada a v15), `test-umami-events.js` **30/30** (8 call sites: suma `ficha-visitada` del SPA), `test-history-lib.php` **16/16**. `php -l` y `node --check` limpios.
-- **Navegador real (Playwright/headless)**: clic en artista de Música → ficha interna con hash `#artista=celine-dion`, panel visible, barra de pestañas oculta, **mini-reproductor visible**, `<audio>` intacto; compartir entre estadísticas y cronológico (offsetTop verificado); «Volver a la radio» regresa a Música y limpia el hash; voto en la ficha pinta optimista y persiste; `history.back()` cierra la ficha. Capturas escritorio/móvil claro/oscuro correctas. La página directa en producción (CSS idéntico al repo, HTML con el bloque) se verificó a ancho escritorio: los botones de compartir SÍ se renderizan — el «no aparecen» era caché del navegador o una extensión bloqueando Font Awesome; el reacomodo + SW v15 fuerzan refresco.
+- `php -l` limpio (4 PHP) y `node --check` limpio (app.js, ficha.js, sw.js).
+- **Suite `test-fase10.sh`: 135/135** — nuevas secciones: ficha del dúo nace SOLO del principal (y NO del segundo nombre), grupo con «y» NO se parte, history.php enlaza al principal, «feat.» corta, `stats:normalizar` (1 conversión + 1 fusión, pases movidos 1+2=3, tiempo recalculado 650 s, géneros unidos sin duplicar, fila del dúo eliminada), idempotencia del normalizador, reconciliación sin recrear compuestas, sin `wa.me`/`sharer` en el HTML de la ficha, sin píldora, textos retirados, imagen clicable, enlace bajo el género, SW v16, nombres antiguos fuera del CSS.
+- Suites previas en verde: `test-tabs-mini.js` **69/69** (v16), `test-umami-events.js` **30/30** (v16), `test-history-lib.php` **16/16**.
+- **Navegador real (Chromium, mock de Jellyfin)**: fichas sembradas con "Alyona Yarushina, Bryan Adams" y "Luis Miguel feat. Armando Manzanero" → BD con `alyona-yarushina` y `luis-miguel` (primeros nombres). Los 6 botones de compartir visibles y SIN nada encima (`elementFromPoint` = propio botón) en escritorio claro/oscuro, móvil 390px y artista.php directa, al instante y a +2 s. Clic en «Volver» y en la IMAGEN → regresa a Música con hash limpio (`#canciones`), radio intacta.

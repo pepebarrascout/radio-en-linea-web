@@ -271,6 +271,57 @@ function qcrStatsSlugUnico(PDO $db, string $artist, string $clave): string
     return $slug . substr($clave, 6, 8);
 }
 
+// ── Artista principal (v0.1.11) ───────────────────────────
+
+/**
+ * Devuelve SOLO el artista principal de un nombre compuesto.
+ *
+ * Jellyfin metadata a veces trae dos o más artistas juntos
+ * ("Alyona Yarushina, Bryan Adams", "Luis Miguel feat. Armando
+ * Manzanero"): sin esto se crearía UNA ficha para el dúo, como
+ * si fuera un artista único. Decisión del administrador (v0.1.11):
+ * la ficha es del PRIMER nombre, que es el principal.
+ *
+ * Separadores reconocidos (el primero que aparezca corta):
+ *   coma, punto y coma, " feat / feat. / ft / ft. / featuring "
+ *   y " duet with ". Insensible a mayúsculas; las palabras
+ *   requieren espacios alrededor.
+ *
+ * ⚠ NO se corta por "y", "&", "con" ni "with": aparecen DENTRO
+ * de nombres de grupos reales ("Beto Zabala y Su Conjunto",
+ * "Earth, Wind & Fire") y partirlos dejaría fichas amputadas.
+ * La coma es el separador con el que Jellyfin une varios
+ * artistas; "feat." señala al invitado, nunca al principal.
+ *
+ * Trade-off documentado: un grupo cuyo nombre lleva coma
+ * ("Earth, Wind & Fire") quedaría como "Earth". Es el precio del
+ * criterio «solo el primer nombre» — si algún día afecta a una
+ * ficha real, el nombre en la BD se corrige a mano y la ficha
+ * conserva sus pases (el slug queda estable).
+ *
+ * Si no hay separador (o el recorte dejaría el nombre vacío)
+ * devuelve el nombre tal cual.
+ */
+function qcrStatsArtistaPrincipal(string $nombre): string
+{
+    $nombre = trim($nombre);
+    if ($nombre === '') {
+        return '';
+    }
+
+    $trozos = preg_split(
+        '/(?:,[[:space:]]*|;[[:space:]]*|[[:space:]]+(?:feat\.?|ft\.?|featuring|duet[[:space:]]+with)[[:space:]]+)/i',
+        $nombre,
+        2
+    );
+    if (!is_array($trozos) || count($trozos) < 2) {
+        return $nombre;
+    }
+
+    $principal = trim((string)$trozos[0]);
+    return $principal !== '' ? $principal : $nombre;
+}
+
 // ── Registro de pases (el corazón de las fichas) ─────────────
 
 /**
@@ -307,6 +358,12 @@ function qcrStatsRegisterPlay(array $song, int $ts, string $artworkRaw = ''): ar
         $res['error'] = 'datos_invalidos';
         return $res;
     }
+
+    // v0.1.11 — SOLO el artista principal (primer nombre): los
+    // pases de "Alyona Yarushina, Bryan Adams" alimentan la ficha
+    // de "Alyona Yarushina". clave/slug/nombre y el propio pase
+    // usan el mismo nombre: jamás nace una ficha del dúo.
+    $artist = qcrStatsArtistaPrincipal($artist);
 
     $db = qcrStatsDb(true);
     if (!$db) {
@@ -570,6 +627,8 @@ function qcrStatsSlugDeArtista(string $artist): string
     if ($artist === '') {
         return '';
     }
+    // v0.1.11: buscar por el artista PRINCIPAL del nombre
+    $artist = qcrStatsArtistaPrincipal($artist);
     $db = qcrStatsDb();
     if (!$db) {
         return '';
@@ -606,9 +665,13 @@ function qcrStatsLinksDeArtistas(array $artistas): array
     }
 
     try {
+        // v0.1.11: la ficha existe del ARTISTA PRINCIPAL (primer
+        // nombre), así que la búsqueda se hace con él, pero el map
+        // conserva el nombre original de la fila para que
+        // covers-lib.php lo encuentre tal cual llega del historial.
         $claves = [];
         foreach ($artistas as $a) {
-            $claves[md5(normalizeForKey($a))] = $a;
+            $claves[md5(normalizeForKey(qcrStatsArtistaPrincipal($a)))] = $a;
         }
         $clavesArr = array_keys($claves);
 
@@ -732,6 +795,11 @@ function qcrStatsReconciliarHistorial(array $history): array
         }
         $res['revisados']++;
 
+        // v0.1.11: mismo criterio que el registro — la dedupe y el
+        // alta usan el ARTISTA PRINCIPAL (si no, la reconciliación
+        // recrearía la ficha del dúo que la normalización quitó).
+        $artist = qcrStatsArtistaPrincipal($artist);
+
         // ¿Ya está este pase en la base? (clave de artista + ts)
         try {
             $clave = md5(normalizeForKey($artist));
@@ -761,6 +829,185 @@ function qcrStatsReconciliarHistorial(array $history): array
             }
         } elseif ($res['error'] === null) {
             $res['error'] = (string)($r['error'] ?? 'stats_excepcion');
+        }
+    }
+
+    return $res;
+}
+
+// ── Normalización de fichas existentes (v0.1.11) ─────────────
+
+/**
+ * v0.1.11 — Fusiona en el ARTISTA PRINCIPAL las fichas que nacieron
+ * con nombre compuesto ("Alyona Yarushina, Bryan Adams" →
+ * "Alyona Yarushina").
+ *
+ * Solo CLI (escritor único). Idempotente: correrlo de nuevo no
+ * cambia nada. Dos caminos:
+ *
+ *   - CONVERSIÓN: si la ficha del artista principal NO existe, la
+ *     ficha del dúo se convierte en ella (conserva sus pases, su
+ *     slug se recalcula con el nombre nuevo y su og:image — la del
+ *     primer álbum reproducido, que sigue siendo el mismo pase —
+ *     se renombra a la clave nueva).
+ *
+ *   - FUSIÓN: si la ficha del principal YA existe, se mueven los
+ *     pases (sin pisar pases del destino con el mismo ts), se
+ *     recalculan totales y géneros del destino, y la ficha del dúo
+ *     se elimina con su imagen (si al destino le falta imagen, el
+ *     cron la reintenta solo con su og_itemid).
+ *
+ * Devuelve un informe plano para maintenance.php.
+ */
+function qcrStatsNormalizarArtistas(): array
+{
+    $res = [
+        'revisadas' => 0, 'normalizadas' => 0, 'fusionadas' => 0,
+        'convertidas' => 0, 'pases_movidos' => 0, 'imagenes_renombradas' => 0,
+        'detalle' => [], 'error' => null,
+    ];
+
+    if (!qcrStatsEscrituraPermitida()) {
+        $res['error'] = 'escritura_solo_cron';
+        return $res;
+    }
+    $db = qcrStatsDb(true);
+    if (!$db) {
+        $res['error'] = 'sin_base_de_datos';
+        return $res;
+    }
+
+    try {
+        $filas = $db->query('SELECT clave, nombre FROM artistas ORDER BY nombre')->fetchAll();
+    } catch (Throwable $e) {
+        $res['error'] = 'lectura_fallida';
+        return $res;
+    }
+
+    foreach ($filas as $fila) {
+        $res['revisadas']++;
+
+        $origenNombre  = (string)$fila['nombre'];
+        $origenClave   = (string)$fila['clave'];
+        $destinoNombre = qcrStatsArtistaPrincipal($origenNombre);
+        if ($destinoNombre === $origenNombre || $destinoNombre === '') {
+            continue;   // ya es un nombre simple: nada que hacer
+        }
+        $destinoClave = md5(normalizeForKey($destinoNombre));
+
+        $movidos = 0;
+        try {
+            $db->beginTransaction();
+
+            $st = $db->prepare('SELECT clave FROM artistas WHERE clave = ?');
+            $st->execute([$destinoClave]);
+            $destinoExiste = $st->fetchColumn() !== false;
+
+            if ($destinoExiste) {
+                // ── FUSIÓN: mover pases sin duplicar ts, recalcular, borrar ──
+                $mover = $db->prepare(
+                    'INSERT INTO pases (artista, cancion, titulo, album, genero, itemid, duracion, ts)
+                     SELECT ?, cancion, titulo, album, genero, itemid, duracion, ts
+                     FROM pases p
+                     WHERE p.artista = ?
+                       AND NOT EXISTS (SELECT 1 FROM pases q WHERE q.artista = ? AND q.ts = p.ts)'
+                );
+                $mover->execute([$destinoClave, $origenClave, $destinoClave]);
+                $movidos = (int)$mover->rowCount();
+                $db->prepare('DELETE FROM pases WHERE artista = ?')->execute([$origenClave]);
+
+                // Géneros acumulados: unir ambos y respetar el tope
+                $stg = $db->prepare('SELECT generos FROM artistas WHERE clave = ?');
+                $generos = [];
+                foreach ([$destinoClave, $origenClave] as $c) {
+                    $stg->execute([$c]);
+                    $g = json_decode((string)$stg->fetchColumn(), true);
+                    if (is_array($g)) {
+                        foreach ($g as $gen) {
+                            if ($gen !== '' && !in_array($gen, $generos, true)) {
+                                $generos[] = $gen;
+                            }
+                        }
+                    }
+                }
+                $generos = array_slice($generos, 0, MAX_GENEROS_FICHA);
+
+                // Totales del destino recalculados DESDE SUS PASES
+                // (con los movidos ya dentro): nada de sumas a ciegas.
+                $db->prepare(
+                    'UPDATE artistas SET
+                        reproducciones = (SELECT COUNT(*) FROM pases WHERE artista = ?),
+                        segundos       = (SELECT COALESCE(SUM(duracion), 0) FROM pases WHERE artista = ?),
+                        primera        = (SELECT COALESCE(MIN(ts), primera) FROM pases WHERE artista = ?),
+                        ultima         = (SELECT COALESCE(MAX(ts), ultima) FROM pases WHERE artista = ?),
+                        generos        = ?
+                     WHERE clave = ?'
+                )->execute([
+                    $destinoClave, $destinoClave, $destinoClave, $destinoClave,
+                    json_encode($generos, JSON_UNESCAPED_UNICODE), $destinoClave,
+                ]);
+
+                $db->prepare('DELETE FROM artistas WHERE clave = ?')->execute([$origenClave]);
+
+                // La imagen de la ficha del dúo ya no se usa: fuera
+                // (el cron baja la correcta si al destino le falta).
+                $imgOrigen = qcrStatsOgFilePath($origenClave);
+                if (is_file($imgOrigen)) {
+                    @unlink($imgOrigen);
+                }
+
+                $res['fusionadas']++;
+            } else {
+                // ── CONVERSIÓN: la ficha pasa a ser la del principal ──
+                $slug = qcrStatsSlugUnico($db, $destinoNombre, $destinoClave);
+
+                // Recalcular la clave de canción de cada pase con el
+                // nombre nuevo (songKey usa el nombre del artista).
+                $stp = $db->prepare('SELECT id, titulo FROM pases WHERE artista = ?');
+                $stp->execute([$origenClave]);
+                $upPase = $db->prepare('UPDATE pases SET artista = ?, cancion = ? WHERE id = ?');
+                foreach ($stp->fetchAll() as $pase) {
+                    $upPase->execute([
+                        $destinoClave,
+                        songKey($destinoNombre, (string)$pase['titulo']),
+                        (int)$pase['id'],
+                    ]);
+                }
+
+                $db->prepare('UPDATE artistas SET clave = ?, nombre = ?, slug = ? WHERE clave = ?')
+                   ->execute([$destinoClave, $destinoNombre, $slug, $origenClave]);
+
+                // og:image = imagen del primer álbum reproducido: el
+                // primer pase NO cambia, así que la imagen sigue
+                // siendo válida — solo se renombra a la clave nueva.
+                $imgOld = qcrStatsOgFilePath($origenClave);
+                $imgNew = qcrStatsOgFilePath($destinoClave);
+                if (is_file($imgOld)) {
+                    if (@rename($imgOld, $imgNew)) {
+                        $res['imagenes_renombradas']++;
+                    } else {
+                        // Si el renombre falla, el cron reintenta solo
+                        $db->prepare('UPDATE artistas SET og_estado = 0, og_intento = 0 WHERE clave = ?')
+                           ->execute([$destinoClave]);
+                    }
+                }
+
+                $res['convertidas']++;
+            }
+
+            $db->commit();
+            $res['normalizadas']++;
+            $res['pases_movidos'] += $movidos;
+            $res['detalle'][] = $origenNombre . ' → ' . $destinoNombre
+                . ($movidos > 0 ? ' (' . $movidos . ' pases movidos)' : '');
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                try { $db->rollBack(); } catch (Throwable $e2) { /* nada que revertir */ }
+            }
+            if ($res['error'] === null) {
+                $res['error'] = 'stats_excepcion';
+            }
+            continue;
         }
     }
 

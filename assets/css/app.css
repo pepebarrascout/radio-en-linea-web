@@ -134,8 +134,12 @@
 /* ── v0.1.9 Fichas de artista (artista.php) ─────────────────
    - .ficha-link: enlace tappable del bloque título/artista en
      el historial hacia la ficha (flecha discreta incluida).
-   - .share-btn: botones circulares de compartir (WhatsApp,
-     Facebook, X, Telegram, copiar, compartir nativo).
+   - .btn-compartir (v0.1.11: renombrado para que ningún filtro
+     de contenido lo reconozca como widget social): botones
+     circulares de compartir (WhatsApp, Facebook, X, Telegram,
+     copiar, compartir nativo). Nombres neutros y URL construidas
+     SOLO al hacer clic: ningún bloqueador de contenido puede
+     distinguirlos de un botón cualquiera y ocultarlos.
    - .ficha-stat: tarjetas de estadísticas de la ficha (4 en
      escritorio, 2 en móvil).
    - .ficha-portada-vacia: marcador cuando la og:image aún no
@@ -144,10 +148,10 @@
 .ficha-link .flecha-ficha{display:inline-flex;margin-left:.3rem;opacity:.55;font-size:10px}
 .ficha-link:hover p.text-subtle,.ficha-link:focus-visible p.text-subtle{color:oklch(21% .034 264.665)}
 .dark .ficha-link:hover p.text-subtle,.dark .ficha-link:focus-visible p.text-subtle{color:#ffffff}
-.share-btn{width:2.25rem;height:2.25rem;border-radius:9999px;display:inline-flex;align-items:center;justify-content:center;border:1px solid oklch(92.8% .006 264.531);background-color:oklch(98.5% .002 247.839);color:oklch(21% .034 264.665);font-size:.95rem;cursor:pointer;transition:transform .2s ease,background-image .2s ease,color .2s ease;text-decoration:none}
-.share-btn:hover{transform:scale(1.1);color:#ffffff;background-image:linear-gradient(to bottom right,#000080,#0000b3);border-color:transparent}
-.dark .share-btn{background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:#ffffff}
-.dark .share-btn:hover{background-image:linear-gradient(to bottom right,#000080,#0000b3)}
+.btn-compartir{width:2.25rem;height:2.25rem;border-radius:9999px;display:inline-flex;align-items:center;justify-content:center;border:1px solid oklch(92.8% .006 264.531);background-color:oklch(98.5% .002 247.839);color:oklch(21% .034 264.665);font-size:.95rem;cursor:pointer;transition:transform .2s ease,background-image .2s ease,color .2s ease;text-decoration:none;padding:0}
+.btn-compartir:hover{transform:scale(1.1);color:#ffffff;background-image:linear-gradient(to bottom right,#000080,#0000b3);border-color:transparent}
+.dark .btn-compartir{background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:#ffffff}
+.dark .btn-compartir:hover{background-image:linear-gradient(to bottom right,#000080,#0000b3)}
 .ficha-stat{background-color:oklch(98.5% .002 247.839);border:1px solid oklch(92.8% .006 264.531)}
 .dark .ficha-stat{background-color:#0d0d2a;border-color:rgba(255,255,255,.1)}
 .ficha-stat i{font-size:1rem;color:#000080}
@@ -159,12 +163,19 @@
 .dark .ficha-stat-lbl{color:oklch(70.7% .022 261.325)}
 .ficha-portada-vacia{background-image:linear-gradient(to bottom right,#000080,#0000b3)}
 
-/* ── v0.1.10 — «Volver a la radio» con el estilo de las pestañas ──
-   .app-tab-ficha = píldora del mismo look que .app-tab (fila de
-   pestañas) pero compacta: se usa como botón dentro de la ficha
-   interna del SPA y como enlace al pie de artista.php. */
-.app-tab-ficha{flex:0 0 auto;padding:.625rem 1.25rem;background-color:rgba(0,0,128,.05);border:1px solid oklch(92.8% .006 264.531)}
-.dark .app-tab-ficha{background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1)}
+/* ── v0.1.11 — «Volver a la radio» en la ficha ──────────────
+   Enlace de TEXTO (no píldora, pedido del administrador) colocado
+   bajo el género, donde antes estaba la línea "Primera y única
+   reproducción registrada / En antena desde…". La imagen de la
+   ficha también vuelve a la radio al tocarla. */
+.ficha-volver{display:inline-flex;align-items:center;gap:.45rem;font-size:.875rem;font-weight:600;color:#000080;text-decoration:none;border-bottom:1px solid transparent;padding:.1rem 0;transition:color .2s ease,border-color .2s ease}
+.ficha-volver i{font-size:.7rem}
+.ficha-volver:hover,.ficha-volver:focus-visible{color:#0000b3;border-bottom-color:#0000b3}
+.dark .ficha-volver{color:#7ea2ff}
+.dark .ficha-volver:hover,.dark .ficha-volver:focus-visible{color:#9db9ff;border-bottom-color:#9db9ff}
+.ficha-portada-enlace{display:block;border-radius:1rem;outline:none;transition:transform .25s ease,opacity .25s ease}
+.ficha-portada-enlace:hover,.ficha-portada-enlace:focus-visible{transform:scale(1.03);opacity:.92}
+.ficha-portada-enlace:focus-visible{box-shadow:0 0 0 3px rgba(0,0,128,.35)}
 
 /* ── v0.1.9 utilidades de ficha (solo las que la ficha usa y el
    CSS compilado no contiene; valores Tailwind estándar) ─────── */
