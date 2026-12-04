@@ -8,7 +8,8 @@
  *  mostrar la portada de las canciones YA ESCUCHADAS, este
  *  módulo:
  *
- *    1. Descarga la portada redimensionada (maxWidth=150)
+ *    1. Descarga la portada redimensionada (v0.1.13: maxWidth=250,
+ *       el mismo tamaño unificado de TODAS las portadas de la app)
  *       en el momento en que la canción se registra.
  *    2. La guarda como api/covers/{clave}.jpg donde la clave
  *       es md5(artista|título) — estable para siempre.
@@ -28,8 +29,12 @@ require_once __DIR__ . '/np-lib.php';   // URL real del artwork: QCR_NOWPLAYING_
 // QCR_COVERS_DIR permite redirigirla (p. ej. en pruebas).
 define('COVERS_DIR', getenv('QCR_COVERS_DIR') ?: __DIR__ . '/covers');
 
-// Resolución solicitada al servidor de la radio al descargar (px de ancho)
-define('COVER_SIZE', 150);
+// Resolución solicitada al servidor de la radio al descargar (px de ancho).
+// v0.1.13: 250 px — el tamaño ÚNICO de todas las portadas (petición
+// del usuario). Las miniaturas del historial se muestran a 40–48 px,
+// así que 250 va de sobra; las copias viejas en caché (150 px) se
+// regeneran solas cuando la canción vuelve a entrar al historial.
+define('COVER_SIZE', 250);
 
 // Timeout de descarga de portada (segundos)
 define('COVER_HTTP_TIMEOUT', 10);
@@ -112,7 +117,7 @@ function coverUrlFor(string $artist, string $title): ?string
 /**
  * Construye la URL de descarga de portada redimensionada:
  *  - fuerza el esquema que ya traiga la URL (server-to-server)
- *  - fija/sobrescribe maxWidth (por defecto COVER_SIZE, 150 px)
+ *  - fija/sobrescribe maxWidth (por defecto COVER_SIZE, 250 px)
  *  - sin URL válida usa el endpoint Artwork configurado
  *    (QCR_NOWPLAYING_URL / config.php — nunca un dominio hardcodeado)
  *  - devuelve '' si no hay configuración (no hay de dónde descargar)

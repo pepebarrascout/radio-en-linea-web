@@ -123,7 +123,8 @@
                 />
               </div>
               <div id="live-badge" class="hidden absolute -top-2 -right-2 flex items-center gap-1 bg-red-500 text-white text-xs font-bold px-2 py-1 rounded-full">
-                <span class="w-2 h-2 bg-white rounded-full animate-pulse-live"></span>
+                <!-- v0.1.13: punto estático (sin animación) -->
+                <span class="w-2 h-2 bg-white rounded-full"></span>
                 EN VIVO
               </div>
             </div>
@@ -134,8 +135,8 @@
                 Sonando ahora
               </p>
 
+              <!-- v0.1.13: sin spinner — solo el texto de carga -->
               <div id="player-loading" class="flex items-center gap-2">
-                <div class="spinner w-5 h-5 border-2 border-t-transparent rounded-full animate-spin"></div>
                 <p class="text-subtle">Cargando...</p>
               </div>
 

@@ -57,6 +57,19 @@ function qcrArtworkUrl(): string
 }
 
 /**
+ * URL del endpoint ArtistArtwork (FOTO del artista que suena),
+ * derivada de la base: …/RadioOnline/NowPlaying → …/NowPlaying/ArtistArtwork
+ * (v0.1.13: es la fuente de la imagen de las fichas de artista,
+ * descargada a 250 px en el momento en que el artista suena).
+ * Devuelve '' si no hay configuración previa.
+ */
+function qcrArtistArtworkUrl(): string
+{
+    $base = rtrim(qcrNowPlayingUrl(), '/');
+    return $base === '' ? '' : $base . '/ArtistArtwork';
+}
+
+/**
  * Traduce la URL de portada que llega del navegador:
  *   - absoluta http(s)               → se respeta (clientes antiguos)
  *   - ruta del proxy 'api/artwork.php' → URL real configurada en el

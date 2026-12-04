@@ -31,6 +31,10 @@
  *    stats:normalizar   Fusiona en el ARTISTA PRINCIPAL las fichas
  *                       nacidas con nombre compuesto (v0.1.11:
  *                       "A, B" → "A"). Idempotente.
+ *    stats:og-refrescar  (v0.1.13) Marca TODAS las fichas para volver
+ *                       a bajar su imagen: foto del artista vía
+ *                       ArtistArtwork a 250px (se recuperan cuando
+ *                       cada artista vuelva a sonar)
  *    stats:reiniciar    Borra la base de fichas y sus og:images
  *                       (empezar de cero). Exige --force.
  *
@@ -42,6 +46,7 @@
  *      php api/maintenance.php stats:check
  *      php api/maintenance.php stats:reconciliar
  *      php api/maintenance.php stats:normalizar
+ *      php api/maintenance.php stats:og-refrescar
  *      php api/maintenance.php stats:reiniciar --force
  * ============================================================
  */
@@ -409,6 +414,41 @@ switch ($command) {
         say('artista principal (primer nombre) automáticamente.');
         break;
 
+    case 'stats:og-refrescar':
+        // v0.1.13: las fichas creadas antes de esta versión guardaron
+        // la portada del primer álbum (600px) como imagen y el cron no
+        // las vuelve a tocar (idempotencia). Este comando las marca para
+        // recuperar la FOTO DEL ARTISTA (endpoint ArtistArtwork, 250px):
+        // borra el archivo y pone og_estado=0/og_intento=0, así cada
+        // ficha baja su foto en cuanto su artista vuelva a sonar.
+        say('═══ Refresco de imágenes de fichas (foto del artista, 250px) ═══');
+        if (!function_exists('qcrStatsDb')) {
+            require_once __DIR__ . '/stats-lib.php';
+        }
+        $dbOg = qcrStatsDb(true);   // CLI de mantenimiento: escritor legítimo
+        if (!$dbOg) {
+            say('ERROR: base de fichas no disponible (' . STATS_DB . ').');
+            exit(1);
+        }
+        $filasOg = $dbOg->query('SELECT clave, nombre FROM artistas ORDER BY nombre')
+                        ->fetchAll(PDO::FETCH_ASSOC);
+        $borradasOg = 0;
+        foreach ($filasOg as $f) {
+            $pathOg = qcrStatsOgFilePath((string)$f['clave']);
+            if (is_file($pathOg) && @unlink($pathOg)) {
+                $borradasOg++;
+                say('  - ' . $f['nombre'] . ' (imagen anterior borrada)');
+            } else {
+                say('  - ' . $f['nombre'] . ' (sin imagen previa)');
+            }
+            $dbOg->prepare('UPDATE artistas SET og_estado = 0, og_intento = 0 WHERE clave = ?')
+                 ->execute([$f['clave']]);
+        }
+        say('Fichas marcadas: ' . count($filasOg) . " · imágenes borradas: {$borradasOg}");
+        say('Cada ficha baja su foto (ArtistArtwork, 250px) en cuanto su');
+        say('artista vuelva a sonar; mientras tanto muestra el icono de la marca.');
+        break;
+
     case 'stats:reiniciar':
         if (!function_exists('qcrStatsReconciliarHistorial')) {
             require_once __DIR__ . '/stats-lib.php';
@@ -458,6 +498,8 @@ switch ($command) {
         say('  history:dedupe    Colapsa emisiones duplicadas del historial');
         say('  stats:check       Diagnóstico de fichas (solo lectura)');
         say('  stats:reconciliar Registra los pases del historial que falten');
+        say('  stats:normalizar  Fusiona fichas en el artista principal');
+        say('  stats:og-refrescar Marca fichas para bajar la foto del artista (250px)');
         say('  stats:reiniciar   Borra fichas y og:images (exige --force)');
         exit(1);
 }

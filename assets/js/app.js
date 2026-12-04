@@ -25,6 +25,12 @@
  *     género de la ficha y las tres pastillas del Top 25 en la
  *     pestaña Reproductor abren SUS vistas internas — mismo
  *     criterio; la radio jamás se interrumpe
+ *   - Imágenes a medida y sin animaciones de carga (v0.1.13):
+ *     la portada del reproductor se pide a 250 px (el tamaño al
+ *     que de verdad se muestra) y la ÚNICA animación de la app
+ *     es la onda decorativa del reproductor — fuera spinners
+ *     de carga y el pulso del punto «EN VIVO»/«AHORA» (queda
+ *     el punto, estático)
  *   - Eventos de analítica Umami: play/stop, votos, cambio de
  *     pestaña/día, ficha/género/Top 25 visitados y avisos push
  *     (100% anónimo y defensivo)
@@ -331,7 +337,9 @@
     // Se añade por parámetros para funcionar igual con la ruta local
     // (api/artwork.php) que con cualquier URL absoluta.
     var joiner = url.indexOf('?') >= 0 ? '&' : '?';
-    return url + joiner + 'maxWidth=720&v=' + encodeURIComponent(cacheKey || String(Date.now()));
+    // v0.1.13: 250 px — el tamaño real al que se muestra la portada
+    // (hasta 224 px CSS en escritorio); 720 era el triple de lo necesario.
+    return url + joiner + 'maxWidth=250&v=' + encodeURIComponent(cacheKey || String(Date.now()));
   }
 
   // ── Votos ──────────────────────────────────────────────────
@@ -599,7 +607,7 @@
         title: np.title || 'Que Chilero Radio',
         artist: np.artist || '',
         album: np.album || 'Que Chilero Radio',
-        artwork: [{ src: coverUrl || PLACEHOLDER_IMG, sizes: '720x720', type: 'image/jpeg' }],
+        artwork: [{ src: coverUrl || PLACEHOLDER_IMG, sizes: '250x250', type: 'image/jpeg' }],
       });
     } catch (e) { /* sin soporte */ }
   }
@@ -875,7 +883,8 @@
         '<h4 class="' + titleClass + '">' + esc(item.programa) + '</h4>' +
         (isActive
           ? '<span class="flex items-center gap-1 text-xs font-bold text-red-500 bg-red-500/10 px-2 py-0.5 rounded-full">' +
-            '<span class="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse-live"></span>AHORA</span>'
+      // v0.1.13: punto estático — la única animación es la onda del reproductor
+            '<span class="w-1.5 h-1.5 bg-red-500 rounded-full"></span>AHORA</span>'
           : '') +
         '</div>' +
         // Columna 2, línea 2: horario
@@ -1698,7 +1707,9 @@
 
     var root = $('ficha-root');
     if (root && !root.innerHTML) {
-      root.innerHTML = '<div class="player-card rounded-2xl p-8 text-center theme-transition"><div class="spinner w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mx-auto"></div><p class="text-subtle mt-3">Cargando...</p></div>';
+      // v0.1.13: SIN spinner — solo el texto (la única animación de
+      // la app es la onda decorativa del reproductor)
+      root.innerHTML = '<div class="player-card rounded-2xl p-8 text-center theme-transition"><p class="text-subtle">Cargando…</p></div>';
     }
 
     if (FICHA_FETCHING[key]) return;

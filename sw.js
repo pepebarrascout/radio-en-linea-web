@@ -15,7 +15,7 @@
 
 'use strict';
 
-var CACHE_NAME = 'qcr-static-v17';
+var CACHE_NAME = 'qcr-static-v18';
 
 var PRECACHE = [
   './',

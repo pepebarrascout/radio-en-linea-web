@@ -25,11 +25,12 @@
 | 📶 **Waveform animada** | Barras junto al botón play, tipo ecualizador, que «bailan» al reproducir y quedan planas al detener (decorativa, sin coste de batería) |
 | 📊 **Progreso de la canción** | Barra ilustrativa del avance de la canción en emisión, calculada en el servidor con la hora de inicio del historial |
 | 📆 **Día siempre visible** | La pestaña del día actual se auto-centra al cargar, al tocarla y al rotar el móvil; el día marcado conserva su azul aunque el toque deje el botón en estado hover (tema oscuro incluido) |
-| 🖼️ **Portadas de discos** | Miniaturas en caché local servidas desde el propio hosting |
+| 🖼️ **Portadas de discos** | Miniaturas en caché local servidas desde el propio hosting (250 px, el tamaño ÚNICO de todas las portadas — v0.1.13) |
+| 🚫 **Cero animaciones de carga** (v0.1.13) | Fuera spinners, pulsos y giros: cambiar de pestaña o abrir una ficha es INSTANTÁNEO y sin «líneas girando». La ÚNICA animación de toda la app es la onda decorativa del reproductor (`qcr-wave`) |
 | 📅 **Programación semanal** | Programas por día y horario editando un simple `programacion.json` |
 | 🗳️ **Votos de oyentes** | Like/dislike anónimo (cookie, 1 voto activo por canción, cambiable) |
 | 🗂️ **Pestañas + mini-reproductor** (v0.1.8) | La app se organiza en tres vistas (**Reproductor · Música · Programas**) que viven en la MISMA página: cambiar de pestaña **jamás interrumpe el audio** (no hay recargas). Barra inferior persistente con portada, título, artista y play/pausa (tarjeta compacta abajo a la derecha en escritorio). Enlaces directos a una vista con slugs que corresponden al texto de cada pestaña (v0.1.12: `#reproductor`, `#musica`, `#programas` — los hashes antiguos `#canciones`/`#programacion` siguen funcionando). Historial de **15 canciones** y estado vacío amable |
-| 🎤 **Fichas de artista** (v0.1.12) | Cada artista que suena en la radio tiene **SU página**: nace con la primera reproducción registrada (del **artista principal**, nunca del dúo), acumula total, tiempo, géneros y las **últimas 150 canciones DESCENDENTES** (la más reciente primero, v0.1.12) con votos. Las **pastillas de género son MÁS GRANDES y CLICABLES**: abren la ficha del género (v0.1.12). Se ve DENTRO de la app sin cortar la radio (vista interna v0.1.10) y también como página directa `artista.php?a=slug` para SEO/redes. Imagen = **del primer álbum reproducido**. SEO completo (og:*, JSON-LD, canonical, sitemap) |
+| 🎤 **Fichas de artista** (v0.1.12) | Cada artista que suena en la radio tiene **SU página**: nace con la primera reproducción registrada (del **artista principal**, nunca del dúo), acumula total, tiempo, géneros y las **últimas 150 canciones DESCENDENTES** (la más reciente primero, v0.1.12) con votos. Las **pastillas de género son MÁS GRANDES y CLICABLES**: abren la ficha del género (v0.1.12). Se ve DENTRO de la app sin cortar la radio (vista interna v0.1.10) y también como página directa `artista.php?a=slug` para SEO/redes. Imagen = **la FOTO del artista** (v0.1.13: endpoint `ArtistArtwork` a 250 px; antes la portada del primer álbum a 600 px). SEO completo (og:*, JSON-LD, canonical, sitemap) |
 | 🎸 **Fichas de género** (v0.1.12) | Cada género con reproducciones tiene **su página** (`genero.php?g=slug`, derivada de los pases al vuelo): estadísticas, las **últimas 10 reproducciones del género** con el artista enlazado y votos, y la **lista de los últimos 10 géneros en antena** (cada uno abre su ficha). Se llega tocando una pastilla de género en la ficha de artista |
 | 🏆 **Top 25** (v0.1.12) | Una ficha con **lo más escuchado en los ÚLTIMOS 12 MESES** (ventana móvil: al cumplir un año, una emisión deja de contar): los 25 artistas (→ su ficha), las 25 canciones (→ la ficha del artista que las canta) y los 25 géneros (→ su ficha). Tres pastillas en la pestaña Reproductor llevan al Top 25 y caen en SU sección |
 | 🔄 **Ciclo semanal de votos** | Jellyfin consume los totales 1 vez/semana con token; el contador vuelve a cero |
@@ -67,8 +68,8 @@
 
    ```bash
    cd ~/public_html
-   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.12/radio-en-linea-web-v0.1.12.zip
-   unzip radio-en-linea-web-v0.1.12.zip && rm radio-en-linea-web-v0.1.12.zip
+   wget https://github.com/pepebarrascout/radio-en-linea-web/releases/download/v0.1.13/radio-en-linea-web-v0.1.13.zip
+   unzip radio-en-linea-web-v0.1.13.zip && rm radio-en-linea-web-v0.1.13.zip
    ```
 
 3. Crea la configuración privada (Pasos 1 y 2 de [Configuración](#️-configuracion))
@@ -224,7 +225,7 @@ chmod 777 api/covers   # portadas que descarga el cron
 |---|---|---|
 | `api/history.json` | Historial de canciones | `[]` |
 | `api/data/stats.db` | **Base de datos SQLite de las fichas** (tablas `artistas` y `pases`; protegida por `api/data/.htaccess`; se crea sola con el primer pase) | se crea sola |
-| `api/artist-img/*.jpg` | og:image de cada ficha (imagen del primer álbum reproducido, 600px, pública) | se crean solas |
+| `api/artist-img/*.jpg` | Imagen de cada ficha (v0.1.13: **foto del artista** vía endpoint `ArtistArtwork`, 250 px, pública) | se crean solas |
 | `api/data/votes.json` | Conteos de votos por canción | `[]` o `{}` |
 | `api/data/voters.json` | Voto anónimo por visitante (cookie) | `{}` |
 | `api/data/subscribers.json` | Suscriptores de los avisos push (endpoint, claves y franjas en CSV) | `[]` |
@@ -278,7 +279,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 │         │                                  │              │
 │         ▼                                  ▼              │
 │  ┌──────────────┐               ┌──────────────────────┐  │
-│  │ api/history. │               │ api/covers/ (150px)  │  │
+│  │ api/history. │               │ api/covers/ (250px)  │  │
 │  │ php (JSON)   │               │ portadas en caché    │  │
 │  └──────────────┘               └──────────────────────┘  │
 │         │                                  ▲              │
@@ -312,7 +313,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 | `api/history.php` | GET | Historial público (últimas 15 canciones + portadas, sin campos internos) |
 | `api/history.php` | POST | Respaldo idempotente desde el navegador (incluye `artworkUrl` para bajar la portada al instante) |
 | `api/nowplaying.php` | GET | Proxy local de "Ahora suena" (caché breve de 5 s; nunca expone el dominio del upstream). Incluye `elapsedSec`/`serverTime` para la barra de progreso |
-| `api/artwork.php` | GET | Proxy de portadas del reproductor (`maxWidth` 16–2048; solo imágenes validadas) |
+| `api/artwork.php` | GET | Proxy de portadas del reproductor (`maxWidth` 16–2048, **250 por defecto** — v0.1.13; solo imágenes validadas) |
 | `api/vote.php` | GET | Mis votos según cookie anónima (sin conteos: no son públicos) |
 | `api/vote.php` | POST | Emitir / cambiar / anular voto `{ artist, title, vote, itemId }` |
 | `api/votes.php?token=...` | GET | ⚠️ Privado: **consume** los votos (lista ordenada + respaldo + reset del ciclo) |
@@ -321,7 +322,7 @@ Si tu hosting es un servidor compartido con PHP-FPM (el usuario que ejecuta PHP 
 | `api/push-config.php` | GET | Clave pública VAPID para el navegador (503 si no está configurada) |
 | `api/push-subscribe.php` | GET/POST/DELETE | Alta, cambio de franjas y baja de suscriptores push (`GET ?endpoint=` lee las franjas guardadas) |
 | `api/push-trigger.php` | CLI / HTTP | Cron de avisos + manuales (`--anuncio`, `--test-send`, `--dry-run`) |
-| `api/maintenance.php` | CLI | Auditoría/limpieza de portadas y deduplicación del historial · `stats:check` / `stats:reconciliar` / `stats:normalizar` / `stats:reiniciar` para las fichas |
+| `api/maintenance.php` | CLI | Auditoría/limpieza de portadas, retro-relleno por itemId y deduplicación del historial · `stats:check` / `stats:reconciliar` / `stats:normalizar` / **`stats:og-refrescar` (v0.1.13: fichas viejas → foto del artista 250 px)** / `stats:reiniciar` |
 | `artista.php?a=slug` | GET | **Ficha pública del artista** (200/304 con ETag; 404 si aún no nació) |
 | `api/artista-data.php?a=slug` | GET | Variante JSON de la ficha para la vista interna del SPA |
 | `genero.php?g=slug` | GET | **Ficha pública del género** (v0.1.12: 200/304; 404 si el género no tiene pases) |
@@ -350,12 +351,13 @@ https://tu-dominio.com/artista.php?a=los-chiles-verdes
 - La pestaña **Música** abre la ficha DENTRO de la app (v0.1.10): misma vista sin recargar — **la radio jamás se interrumpe** y el mini-reproductor sigue visible. El enlace real a `artista.php` se conserva: Ctrl/⌘+clic abre la página directa en pestaña nueva, y el deep-link `#artista=slug` funciona con atrás/adelante del navegador.
 - **v0.1.12 — Listas DESCENDENTES**: en las últimas canciones la reproducción MÁS RECIENTE sale primero y la más antigua queda abajo (página directa, vista interna y JSON).
 - **v0.1.12 — Pastillas de género MÁS GRANDES y CLICABLES**: abren la ficha del género (`genero.php?g=slug`), dentro de la app sin cortar la radio.
+- **v0.1.13 — La imagen de la ficha es la FOTO del artista** (endpoint `ArtistArtwork` del plugin, 250 px): se baja cuando el artista suena. ¿Fichas viejas con la portada de un álbum? `php api/maintenance.php stats:og-refrescar` las marca para que cada ficha recupere SU foto en cuanto su artista vuelva a sonar (mientras tanto, icono de la marca).
 
 ### Qué muestra la ficha
 
 | Sección | Contenido |
 |---|---|
-| Cabecera | Imagen del **primer álbum reproducido** (og:image, 600px, clicable para volver a la radio), nombre, géneros acumulados (píldoras grandes, clicable al género) y enlace **«← Volver a la radio»** (texto bajo el género, sin píldora) |
+| Cabecera | **Foto del artista** (v0.1.13: endpoint `ArtistArtwork` a 250 px — antes la portada del primer álbum a 600 px; clicable para volver a la radio), nombre, géneros acumulados (píldoras grandes, clicable al género) y enlace **«← Volver a la radio»** (texto bajo el género, sin píldora) |
 | Estadísticas | Total de reproducciones, **tiempo total de emisión** (legible: días/horas/minutos), **primera vez** y **más reciente** (v0.1.12) |
 | Compartir | WhatsApp, Facebook, X, Telegram, copiar enlace y compartir nativo del móvil — DEBAJO de las estadísticas y ARRIBA del cronológico. **A prueba de bloqueadores** (v0.1.11): botones neutros sin URL en el DOM (la de cada red se construye al hacer clic), así los filtros que ocultan widgets sociales no tienen nada que reconocer |
 | Últimas canciones | Las **150 más recientes en orden DESCENDENTE** (v0.1.12: la más reciente arriba), con fecha/hora, álbum, género (enlace al género), duración y votos 👍/👎 |
@@ -533,8 +535,8 @@ Detalles a tener en cuenta:
 | `api/push-subscribe.php` | Alta / cambio de franjas / lectura / baja de suscriptores (JSON puro) |
 | `api/push-trigger.php` | Cron de avisos cada minuto + avisos manuales y pruebas (CLI/HTTP) |
 | `api/covers-lib.php` | Caché de portadas (descarga, validación y recolector de basura) |
-| `api/stats-lib.php` | **Estadísticas y fichas**: SQLite (artistas/pases), artista principal, slugs, og:image del primer álbum, reconciliación y normalización, consultas del sitemap |
-| `api/maintenance.php` | CLI: `covers:*`, `history:dedupe`, `stats:check`, `stats:reconciliar`, `stats:normalizar`, `stats:reiniciar` |
+| `api/stats-lib.php` | **Estadísticas y fichas**: SQLite (artistas/pases), artista principal, slugs, foto del artista (`ArtistArtwork` 250 px, plan B por itemId), reconciliación y normalización, consultas del sitemap |
+| `api/maintenance.php` | CLI: `covers:*`, `history:dedupe`, `stats:check`, `stats:reconciliar`, `stats:normalizar`, `stats:og-refrescar`, `stats:reiniciar` |
 | `api/vote.php` | Votos individuales anónimos (cookie `qc_vid`) |
 | `api/vote-lib.php` | Lógica de votos, ciclo de consumo atómico con `flock` |
 | `api/votes.php` | Export/consumo privado para Jellyfin (token) |

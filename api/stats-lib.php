@@ -73,8 +73,11 @@ if (!defined('STATS_DB')) {
 // QCR_ARTIST_IMG_DIR permite redirigirla en pruebas.
 define('ARTIST_IMG_DIR', getenv('QCR_ARTIST_IMG_DIR') ?: __DIR__ . '/artist-img');
 
-// Ancho solicitado a Jellyfin para la imagen og:image (px)
-define('ARTIST_IMG_SIZE', 600);
+// Ancho solicitado a Jellyfin para la imagen de las fichas (px).
+// v0.1.13: 250 px — el tamaño real al que se muestra (la cabecera
+// de la ficha va a 128–160 px CSS): ni 600 ni 720, que eran más
+// del doble de lo necesario.
+define('ARTIST_IMG_SIZE', 250);
 
 // Espera antes de reintentar una og:image fallida (6 h, como las
 // portadas: un item sin imagen no se martilla 1440 veces al día)
@@ -473,17 +476,18 @@ function qcrStatsRegisterPlay(array $song, int $ts, string $artworkRaw = ''): ar
         return $res;
     }
 
-    // og:image del primer álbum: nace con la ficha; si falla, se
-    // reintenta con calma en pases futuros. JAMÁS rompe el registro
-    // (ya quedó confirmado con commit).
+    // Imagen de la ficha (FOTO del artista vía ArtistArtwork,
+    // v0.1.13): nace con la ficha; si falla, se reintenta con
+    // calma en pases futuros. JAMÁS rompe el registro (ya quedó
+    // confirmado con commit).
     try {
-        qcrStatsOgGarantizar($db, $clave, $res['nueva_ficha'], $itemId, $artwork);
+        qcrStatsOgGarantizar($db, $clave, $res['nueva_ficha'], $itemId);
     } catch (Throwable $e) { /* la ficha funciona igual sin imagen */ }
 
     return $res;
 }
 
-// ── og:image del primer álbum reproducido ────────────────────
+// ── Imagen de la ficha: foto del artista (ArtistArtwork) ─────
 
 /**
  * Ruta absoluta del archivo og:image de un artista.
@@ -543,6 +547,8 @@ function qcrStatsOgGuardar(string $clave, ?string $bytes): bool
  * Descarga la imagen de un item de Jellyfin a ARTIST_IMG_SIZE px.
  * La plantilla (QCR_JELLYFIN_IMAGES_URL) apunta a /Images/Primary,
  * que acepta el parámetro maxWidth como el endpoint de portadas.
+ * (v0.1.13: SOLO como plan B de la foto del artista — vía directa
+ * del endpoint ArtistArtwork —, no como imagen principal.)
  * Devuelve los bytes o null.
  */
 function qcrStatsOgDescargarPorItemId(string $itemId): ?string
@@ -566,20 +572,21 @@ function qcrStatsOgDescargarPorItemId(string $itemId): ?string
 }
 
 /**
- * Garantiza la og:image de una ficha (imagen del PRIMER álbum
- * reproducido):
- *   - Ficha nueva: baja AHORA la portada que Jellyfin está
- *     exponiendo (es justamente la del primer pase) a 600 px.
- *   - Ficha vieja pendiente: reintenta con calma (≥ OG_RETRY_SECONDS
- *     desde el último intento) por itemId usando la plantilla de
- *     imágenes de Jellyfin, o por la vía oportunista si la canción
- *     del PRIMER pase vuelve a sonar (el endpoint de arte solo
- *     expone la canción actual).
- *
- * $artwork = URL REAL de la portada actual (ya resuelta por
- * qcrResolveArtworkUrl) o '' si no la hay.
+ * Garantiza la imagen de una ficha (v0.1.13: la FOTO del ARTISTA,
+ * pedida al endpoint ArtistArtwork a 250 px — ya no la portada del
+ * primer álbum):
+ *   - Vía 1 (directa): baja AHORA la foto que el plugin expone en
+ *     …/NowPlaying/ArtistArtwork. Como esta función SOLO se invoca
+ *     tras registrar un pase de ESTE artista, el endpoint devuelve
+ *     exactamente SU foto — vale para la ficha nueva y también
+ *     para reintentos de fichas viejas en cualquier pase suyo.
+ *   - Vía 2 (itemId): si el plugin no expuso la foto, plan B con
+ *     la plantilla de imágenes de Jellyfin (Images/Primary del
+ *     item del primer pase) a 250 px.
+ *   - Ficha pendiente: reintenta con calma (≥ OG_RETRY_SECONDS
+ *     desde el último intento).
  */
-function qcrStatsOgGarantizar(PDO $db, string $clave, bool $nuevaFicha, string $itemId, string $artwork): void
+function qcrStatsOgGarantizar(PDO $db, string $clave, bool $nuevaFicha, string $itemId): void
 {
     require_once __DIR__ . '/covers-lib.php';   // buildCoverDownloadUrl + fetchCoverBytes
 
@@ -608,19 +615,20 @@ function qcrStatsOgGarantizar(PDO $db, string $clave, bool $nuevaFicha, string $
         }
     }
 
-    // 1) Vía directa: la portada que el plugin expone AHORA (solo
-    //    sirve si es la canción del primer álbum — ficha nueva o
-    //    su primer pase sonando de casualidad).
+    // 1) Vía directa: la FOTO del artista que el plugin expone
+    //    AHORA en ArtistArtwork (v0.1.13). Todo pase de este
+    //    artista es un momento válido para bajarla.
     $bytes = null;
-    $urlDirecta = '';
-    if ($nuevaFicha || $itemId === $ogItemId) {
-        $urlDirecta = buildCoverDownloadUrl($artwork !== '' ? $artwork : null, ARTIST_IMG_SIZE);
-        if ($urlDirecta !== '') {
-            $bytes = fetchCoverBytes($urlDirecta);
+    $urlArtista = qcrArtistArtworkUrl();
+    if ($urlArtista !== '') {
+        $urlFoto = buildCoverDownloadUrl($urlArtista, ARTIST_IMG_SIZE);
+        if ($urlFoto !== '') {
+            $bytes = fetchCoverBytes($urlFoto);
         }
     }
 
-    // 2) Vía itemId (plantilla de imágenes de Jellyfin configurada)
+    // 2) Vía itemId (plantilla de imágenes de Jellyfin configurada):
+    //    plan B si el endpoint de fotos no respondió.
     if ($bytes === null) {
         $bytes = qcrStatsOgDescargarPorItemId($ogItemId !== '' ? $ogItemId : $itemId);
     }

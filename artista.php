@@ -10,8 +10,9 @@
  *  Las fichas NACEN con la primera reproducción registrada
  *  (api/stats-lib.php, SQLite en api/data/stats.db). Aquí se ve:
  *
- *    - Nombre, géneros e imagen del primer álbum reproducido
- *      (og:image descargada al nacer la ficha).
+ *    - Nombre, géneros y la FOTO del artista (v0.1.13: bajada del
+ *      endpoint ArtistArtwork a 250 px al nacer la ficha; antes era
+ *      la og:image del primer álbum).
  *    - Primera y última reproducción, total de reproducciones y
  *      tiempo total de emisión (legible).
  *    - Las ÚLTIMAS 150 canciones en orden DESCENDENTE (v0.1.12:
@@ -198,7 +199,7 @@ $jsonld = json_encode([
     <meta name="description" content="<?php echo h($descripcion); ?>" />
     <link rel="canonical" href="<?php echo h($canonical); ?>" />
 
-    <!-- Open Graph / Twitter (og:image = imagen del primer álbum reproducido) -->
+    <!-- Open Graph / Twitter (og:image = foto del artista, ArtistArtwork 250px) -->
     <meta property="og:type" content="profile" />
     <meta property="og:site_name" content="Que Chilero Radio" />
     <meta property="og:title" content="<?php echo h($nombre); ?> — Que Chilero Radio" />

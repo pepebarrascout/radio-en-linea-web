@@ -6,14 +6,14 @@
  *  Sirve al navegador la portada de la canción que suena sin
  *  revelar el dominio del servidor de la radio:
  *
- *    api/artwork.php?maxWidth=720
+ *    api/artwork.php?maxWidth=250
  *
  *   - Descarga la imagen del servidor configurado (QCR_NOWPLAYING_URL
  *     → endpoint …/NowPlaying/Artwork, ver np-lib.php) y la reenvía.
  *   - Valida que sean bytes de imagen reales (JPEG/PNG/WebP) antes
  *     de servirla: una página de error del upstream nunca llega al
  *     navegador (el <img> cae a su marcador de posición).
- *   - maxWidth se sanea (16–2048; fuera de rango → 720).
+ *   - maxWidth se sanea (16–2048; fuera de rango → 250).
  *   - Cache-Control corto en el navegador: la web añade ?v= por
  *     canción, así que cada portada se descarga una sola vez.
  *
@@ -35,11 +35,12 @@ if (qcrArtworkUrl() === '') {
     exit;
 }
 
-// Ancho solicitado, saneado (el navegador usa 720 para el player
-// y el historial baja su copia 150 por su cuenta al servidor).
-$maxWidth = isset($_GET['maxWidth']) ? (int)$_GET['maxWidth'] : 720;
+// Ancho solicitado, saneado (v0.1.13: el navegador pide 250 para
+// el reproductor — el tamaño real al que se muestra — y el historial
+// baja su copia 150 por su cuenta al servidor).
+$maxWidth = isset($_GET['maxWidth']) ? (int)$_GET['maxWidth'] : 250;
 if ($maxWidth < 16 || $maxWidth > 2048) {
-    $maxWidth = 720;
+    $maxWidth = 250;
 }
 
 $url = buildCoverDownloadUrl(qcrArtworkUrl(), $maxWidth);

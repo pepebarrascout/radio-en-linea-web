@@ -1,5 +1,5 @@
 /* ============================================================
- *  Que Chilero Radio — ficha.js (páginas directas, v0.1.12)
+ *  Que Chilero Radio — ficha.js (páginas directas, v0.1.13)
  * ============================================================
  *  JS vanilla compartido por artista.php, genero.php y top25.php.
  *  Comparte el diseño, el tema claro/oscuro (misma clave

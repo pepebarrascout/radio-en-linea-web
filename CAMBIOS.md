@@ -725,3 +725,48 @@ Fecha: 2026-09-15
 2. **No hay paso de base de datos**: las fichas de género y el Top 25 salen de los pases ya registrados; el índice `ix_pases_ts` lo crea el cron en su primera pasada tras el despliegue (verifícalo con `php api/maintenance.php stats:check`).
 3. Los hashes viejos (`#canciones`, `#programacion`) siguen funcionando: no hay que tocar enlaces ya compartidos.
 4. (Opcional) Reenvía `sitemap.php` en Google Search Console para acelerar la indexación de las fichas nuevas.
+
+# v0.1.13 — Foto del artista (ArtistArtwork 250 px), TODAS las portadas a 250 px y cero animaciones de carga
+
+*Lote del administrador tras validar la v0.1.12 en producción: la imagen de las fichas pasa a ser la FOTO del artista (endpoint `ArtistArtwork` del plugin), TODAS las portadas de discos y artistas se piden/guardan a 250 px (el tamaño real al que se muestran — ni 720 ni 600 ni 150), y desaparecen TODAS las animaciones de carga (spinners, pulsos y giros): la única animación que queda en toda la app es la onda decorativa del reproductor.*
+
+## 🎯 Qué se agrega
+
+| Cambio | Detalle |
+|---|---|
+| **La ficha nace con la FOTO del artista** | `qcrStatsOgGarantizar()` ya no guarda la portada del primer álbum: baja la foto del artista del endpoint `ArtistArtwork` del plugin (`…/NowPlaying/ArtistArtwork`, derivado de la base configurada en `api/np-lib.php` con el nuevo `qcrArtistArtworkUrl()`) **en el momento en que el artista suena** — todo pase suyo es un momento válido para bajarla (antes solo se intentaba al nacer la ficha o si casualmente volvía a sonar la canción del primer pase). Plan B: si el endpoint no respondió, la plantilla `Images/Primary` por itemId a 250 px. `og:image` de `artista.php` y JSON-LD apuntan a esa foto |
+| **TODAS las portadas a 250 px** | El tamaño ÚNICO pedido a Jellyfin, al que de verdad se muestra la imagen: **reproductor** `api/artwork.php?maxWidth=250` (antes 720 — el triple), **MediaSession** `sizes: '250x250'`, **ficha** `ARTIST_IMG_SIZE` 600 → **250** (la cabecera va a 128–160 px CSS), **caché del historial** `COVER_SIZE` 150 → **250** (miniaturas de 40–48 px). Las copias viejas en `api/covers/` (150 px) se regeneran solas cuando la canción vuelve a entrar al historial |
+| **`stats:og-refrescar` (NUEVO comando)** | `php api/maintenance.php stats:og-refrescar` — marca TODAS las fichas existentes para volver a bajar su imagen: borra el archivo de `api/artist-img/` y pone `og_estado=0`/`og_intento=0`; cada ficha recupera SU foto (ArtistArtwork, 250 px) en cuanto su artista vuelva a sonar. Mientras tanto muestra el icono de la marca. Idempotente y seguro: jamás toca pases ni votos |
+| **Cero animaciones de carga** | Fuera la «línea que gira» al cambiar de pestaña o abrir fichas: `.spinner` eliminado del CSS y de todos los «Cargando...» (reproductor, ficha interna, páginas directas), fuera el pulso del punto **EN VIVO**/«AHORA» (`@keyframes pulse-live` / `.animate-pulse-live` — el punto queda estático), fuera el giro lento del vinilo (`@keyframes spin-slow` / `.animate-spin-slow`, sin uso en el markup) y fuera la animación de entrada del banner (`qcr-slide-up`). **La ÚNICA animación de la app es la onda decorativa del reproductor** (`qcr-wave`), con su respeto a `prefers-reduced-motion` intacto |
+
+## 🔧 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `api/np-lib.php` | `qcrArtistArtworkUrl()`: URL del endpoint `ArtistArtwork` derivada de la base configurada (nunca hardcodeada) |
+| `api/stats-lib.php` | `ARTIST_IMG_SIZE` 600 → 250; `qcrStatsOgGarantizar()` baja la FOTO del artista (vía directa `ArtistArtwork` + plan B por itemId) en CUALQUIER pase del artista; docblocks v0.1.13 |
+| `api/covers-lib.php` | `COVER_SIZE` 150 → 250 (el tamaño único de todas las portadas) |
+| `api/artwork.php` | `maxWidth` por defecto 720 → 250 (saneo fuera de rango → 250) |
+| `api/maintenance.php` | Comando nuevo `stats:og-refrescar` (borra imágenes + marca fichas para recuperar la foto del artista) |
+| `artista.php` | `og:image`/JSON-LD = foto del artista; docblock |
+| `index.php` | «Cargando...» del reproductor sin spinner; punto **EN VIVO** estático |
+| `assets/js/app.js` | Portada pedida a `maxWidth=250`; MediaSession `sizes: '250x250'`; punto «AHORA» estático; carga de la ficha interna sin spinner (solo texto) |
+| `assets/js/ficha.js` | Cabecera v0.1.13 |
+| `cssbuild/input.css` | Retirados `.spinner`, `@keyframes pulse-live`/`.animate-pulse-live`, `@keyframes spin-slow`/`.animate-spin-slow` (con notas de por qué) |
+| `assets/css/app.css` | Recompilado: el ÚNICO `@keyframes` que queda es `qcr-wave` |
+| `sw.js` | `qcr-static-v17` → `qcr-static-v18` (app.js/app.css precacheados) |
+| `README.md` / `CAMBIOS.md` | Features, fichas (foto del artista), API, mantenimiento con `stats:og-refrescar`, diagrama 250px y URL de descarga v0.1.13 |
+
+## 🧪 Verificación (v0.1.13)
+
+- `php -l` limpio (7 archivos) y `node --check` limpio (app.js, ficha.js, sw.js).
+- **Suite `test-fase10.sh`: 190/190** — sección 13 nueva (15 checks): endpoint `ArtistArtwork` derivado de la base, foto del artista 250 px (vía 1 + plan B itemId), `stats:og-refrescar`, portada del reproductor 250 sin restos de 720, MediaSession 250×250, caché de portadas 250, sin spinners en app.js/index.php, punto EN VIVO estático, app.css sin keyframes de pulso/vinilo/spinner y CON la onda intacta, sin animación de entrada del banner. Lint + SW v18 + escaneo anti-secretos (sin tokens, sin dominio real de Jellyfin).
+- Suites previas en verde: **test-integration-v2.sh 50/50** (se actualizó el test de GC, cuyos umbrales quedaron en la era del historial de 10: ahora registran 16 temas para que «Tu Carcel» salga de la ventana de 15 — fallo PREVIO a v0.1.13, confirmado en HEAD limpio), **test-fase8.sh 28/28**, **test-fase7.sh 37/37**, **test-fase9.sh 29/29** (aserción del SW actualizada v11 → v18, quedaba de la era v11), **test-fase6.sh 20/20**, **test-smoke-fase5.sh 5/5**.
+- **Navegador real (Chromium + mock)**: portada del reproductor y del mini pedidas a `api/artwork.php?maxWidth=250` (verificado en el DOM); cero `.spinner`/`animate-spin`/`pulse-live` en el DOM tras cargar, cambiar a Música, abrir la ficha interna y navegar a artista.php; la única animación observada en TODA la sesión es `qcr-wave` (se activó la clase `playing` y las 24 barras animan con `qcr-wave`); ficha directa `artista.php?a=los-chiles-verdes` → 200 con la foto del artista a 250 px. Escritorio 1280 px y móvil 390 px OK.
+
+## 🚀 Puesta en marcha (v0.1.13)
+
+1. Sube el ZIP completo a `public_html/` (no hay archivos nuevos: mismos 53 archivos que v0.1.12 con cambios).
+2. **Después de subir**, ejecuta UNA vez `php api/maintenance.php stats:og-refrescar` para que las fichas ya existentes cambien la portada del álbum por la FOTO del artista: cada ficha la recupera en cuanto su artista vuelva a sonar (el cron la baja solo). Mientras tanto se ve el icono de la marca.
+3. Las portadas viejas de la caché del historial (150 px) se regeneran solas a 250 px cuando cada canción vuelva a entrar al listado — no hay que borrar nada a mano.
+4. **El service worker pasa de v17 a v18**: los visitantes reciben el nuevo CSS/JS en la primera visita tras el despliegue (si alguien pregunta «no veo los cambios», es el troubleshooting de siempre: Ctrl+F5).

@@ -57,16 +57,10 @@ audio::-webkit-media-controls-panel {
   background: linear-gradient(135deg, #000080, #0000b3);
 }
 
-/* Pulse animation for live indicator */
-@keyframes pulse-live {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(1.2); }
-}
-
-.animate-pulse-live {
-  animation: pulse-live 1.5s ease-in-out infinite;
-}
-
+/* v0.1.13: SIN animaciones en la app — el punto «EN VIVO»/«AHORA»
+   queda estático (se retiró @keyframes pulse-live / .animate-pulse-live).
+   La ÚNICA animación permitida es la onda decorativa del reproductor
+   (qcr-wave, bloque propio al final de assets/css/app.css). */
 /* Smooth transitions */
 .theme-transition {
   transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
@@ -92,20 +86,9 @@ audio::-webkit-media-controls-panel {
   background: #4466ff;
 }
 
-/* Vinyl spin animation */
-@keyframes spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.animate-spin-slow {
-  animation: spin-slow 8s linear infinite;
-}
-
-.animate-spin-slow.paused {
-  animation-play-state: paused;
-}
-
+/* v0.1.13: retirado el giro lento del vinilo (@keyframes spin-slow /
+   .animate-spin-slow) — sin uso en el markup y fuera de la regla
+   «la única animación es la onda del reproductor». */
 /* Gradient text */
 .gradient-text {
   background: linear-gradient(135deg, #000080, #4466ff);
@@ -182,10 +165,9 @@ audio::-webkit-media-controls-panel {
   border-color: rgba(255, 255, 255, 0.1);
 }
 
-/* Spinner de carga */
-.spinner { border-color: #000080; border-top-color: transparent; }
-.dark .spinner { border-color: #ffffff; border-top-color: transparent; }
-
+/* v0.1.13: retirado el spinner de carga (la «línea que gira») y su
+   utilidad .animate-spin — las cargas muestran solo el texto
+   «Cargando...», sin animación. */
 /* Píldoras del reproductor: bg-gray-200 text-gray-600 / bg-white/10 text-gray-300 */
 .pill { background-color: oklch(0.928 0.006 264.531); color: oklch(0.446 0.03 256.802); }
 .dark .pill { background-color: rgba(255, 255, 255, 0.1); color: oklch(0.872 0.01 258.338); }
